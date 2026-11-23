@@ -3,6 +3,25 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v7.9 (2026-11-23)
+Sửa từ 2 file timeline của lần chạy v7.8 trên Colab (Brazil – Norway, 10 phút đầu hiệp 1). Bảng điểm v7.8: khoảng lặng dài nhất 63 giây, 6 câu đọc trễ hơn 5 giây.
+
+- **Khoảng lặng 63 giây (04:07–05:10) do bước ghép audio** (`voice/tts_v2.py`), không phải do kịch bản.
+  - Câu lấp chỗ trống nào đi sau một câu lấp khác đều bị coi là "nối tiếp" và kéo lên đọc ngay sau câu trước. Bốn câu dự kiến lúc 03:37, 04:05, 04:27 và 04:58 bị đọc sớm từ 18 đến 61 giây, dồn hết vào 03:20–04:07, rồi im đến 05:10.
+  - Sửa: một câu chỉ được nối tiếp khi giờ dự kiến của nó cách câu trước không quá `--join` (5 giây). Không câu nào bị đọc sớm hơn quá 5 giây nữa.
+  - Mô phỏng lại với độ dài thật của các clip v7.8: khoảng lặng dài nhất giảm từ 71 xuống 28 giây.
+- **6 câu đọc trễ (02:11–02:24 và 07:19–07:56) do tính sai tốc độ đọc.**
+  - Kịch bản tính 2,86 từ/giây (2,6 × 1,1). Giọng ash đo được thực tế 2,51 từ/giây ở x1.1, nên câu dài hơn khoảng trống và các câu sau bị đẩy lùi dần.
+  - Sửa: notebook `WORDS_PER_SECOND = 2.3` (bản cũ 2.6). Tốc độ dùng để tính kịch bản thành 2,53 từ/giây ở x1.1, khớp với số đo.
+- **Câu YES nói sai thông tin trong trận** (đọc toàn bộ timeline cả trận):
+  - "The score is 3:1" khi tỉ số đang 0-0, "end the first half" ở hiệp 2, "is booked" khi không có thẻ.
+    - Sửa: bỏ những câu YES nói về tỉ số, bàn thắng, thẻ phạt hoặc đầu/cuối hiệp. Các thông tin này lấy từ metadata. Caption nào không còn câu nào thì bỏ cả caption; script in ra số caption bị bỏ.
+  - "The the team players …" (do thay `[TEAM]`) → "The team players …".
+- **Câu thống kê đếm từ sự kiện YES bị sai**, ví dụ "Twenty-seven corners so far in this half" (mô hình YES báo phạt góc quá nhiều).
+  - Sửa: khi sự kiện lấy từ luồng YES thì không nói câu thống kê nữa. Bật lại bằng `--stats_from_yes`. Sự kiện FIFA vẫn đếm như cũ.
+- **Cell 13 (bảng điểm) in thêm vị trí lỗi**: khoảng lặng dài nhất nằm ở phút nào, và giờ của từng câu đọc trễ.
+- Đã chạy thử local kịch bản template với 103 sự kiện YES của lần chạy v7.8: bỏ 3 caption sai, còn 0 câu thống kê, 0 lỗi "the the".
+
 ## v7.8 (2026-11-20)
 Sửa chỉ số còn bị đánh dấu trong bảng điểm v7.7 chạy trên Colab (Brazil – Norway, 10 phút đầu, sự kiện từ luồng YES): **khoảng lặng dài nhất 113 giây**. Các chỉ số khác đều đạt: 57% thời gian có tiếng nói, 2,47 từ/giây, tốc độ x1.1, 80% câu NO do gpt-4o-mini viết, 49 thông tin không lặp.
 

@@ -1164,7 +1164,7 @@ class Filler:
 
 def fill_continuous(ctx, lines, yes_events, muted, half_lens, pause=0.7, margin=1.0, min_fill=3.0,
                     max_line_words=30, seed=0, reuse_after=1500, retry_step=10.0, target=1.0, window=300.0,
-                    max_silence=1e9):
+                    max_silence=1e9, stats=True):
     """Fill every silence of the timeline with no-flow lines, so that the commentary never stops.
 
     yes_events: [(half, second, text)] (muted ones are not spoken); lines: the no-flow lines of build_schedule.
@@ -1172,7 +1172,8 @@ def fill_continuous(ctx, lines, yes_events, muted, half_lens, pause=0.7, margin=
     the next line. Silences shorter than `min_fill` seconds are left. No filling after the half-time invitation (C2),
     the goodbye (G4) or the extra-time line (H1). Returns the new lines (code FILL, topic = what they talk about)."""
     said = [(h, s, t) for h, s, t in yes_events if (h, s) not in muted]
-    filler = Filler(ctx, said, seed=seed, reuse_after=reuse_after)
+    # (v7.9) stats=False: no 'Twenty-seven corners so far' counted from yes-model guesses (it sees too many corners)
+    filler = Filler(ctx, said if stats else (), seed=seed, reuse_after=reuse_after)
     for l in lines:  # (v7.5) facts the script says itself are not said again by the filler
         if l.facts:
             filler.mark(l.facts, l.half * 10000 + l.second)
@@ -1248,5 +1249,15 @@ def neutral_caption(text):
     t = (t.replace("[TEAM]'s", "their").replace("[TEAM]", "the team").replace("[REFEREE]", "the referee")
          .replace("[COACH]", "the coach").replace("[STADIUM]", "the stadium"))
     t = re.sub(r"\[[A-Z]+\]", "", t)
+    t = re.sub(r"\b([Tt])he the\b", r"\1he", t)  # (v7.9) 'The [TEAM] players' -> 'The team players'
     t = re.sub(r"\s+", " ", t).strip()
+    # (v7.9) the yes model guesses: a sentence that gives a score, a goal, a card or the end / start of a half
+    # contradicts the metadata too often ('The score is 3:1' at 0-0, 'end the first half' in the second half);
+    # those facts come from the metadata lines. A caption left empty is dropped.
+    t = " ".join(s for s in re.split(r"(?<=[.!?])\s+", t) if s and not YES_UNSAFE.search(s))
     return re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), t)
+
+
+YES_UNSAFE = re.compile(r"\bscore (is|was|stands)\b|\b\d+\s*[:–-]\s*\d+\b|\bscor(es|ed)\b|\bgoal!|\bbooked\b"
+                        r"|\b(yellow|red) card\b|\bsent off\b|\b(first|second) half\b|\bhalf[- ]time\b"
+                        r"|\bfull[- ]time\b|\bfinal whistle\b|\bdressing rooms?\b", re.I)

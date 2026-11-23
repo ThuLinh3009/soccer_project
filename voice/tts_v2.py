@@ -10,8 +10,8 @@ placed in a silent track as long as the half; with --video_dir, the track is put
 <half>_commentary.mp4.
 
 Timing (v5.1), with the real length of every clip (silence at both ends cut off):
-- a no line that follows the previous one (chain A1 -> A2 -> A3, C1 -> C2, G1 -> G4, or planned less than --join
-  seconds after the end of the previous clip) starts at the next whole second after the previous clip ends;
+- a no line planned less than --join seconds after the end of the previous clip (or before it ends) starts at the
+  next whole second after the previous clip ends (v7.9: never more than --join s before its planned time);
 - any other line (and every yes line: never before its event) starts at its time, or at the next whole second
   after the previous clip if that one is still speaking (no overlap);
 - the slot of the line (seconds until the next line, from commentary/no_flow_v2.py): a clip longer than its slot is sped up
@@ -404,8 +404,9 @@ def main(args):
             nxt = None if prev_end is None else math.ceil(prev_end + args.pause)  # next whole second
             # a no line close after the previous clip is said right after it; a yes line (event on the pitch)
             # is never said before its time
-            follows = nxt is not None and c["flow"] == "no" and bool(
-                (c.get("after") and c["after"] == prev_code) or c["second"] - prev_end <= args.join)
+            # (v7.9) only when it is planned close (at most --join s after the previous clip ends): a chain by
+            # `after` alone (FILL after FILL) pulled lines planned a minute later forward and left a 63 s hole
+            follows = nxt is not None and c["flow"] == "no" and c["second"] - prev_end <= args.join
             start = nxt if follows else max(math.ceil(c["second"]), nxt or 0)
             if start >= half_len:
                 continue

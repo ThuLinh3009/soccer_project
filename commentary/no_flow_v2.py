@@ -200,13 +200,16 @@ def main(args):
         events, source = events_from_fifa(load_fifa_events(meta)), "fifa"
     half_lens = half_lengths(args.video_dir, events)
     yes = [(h, s, neutral_caption(text) if source == "yes" else text) for (h, s), text, _, _ in events]
+    keep = [i for i, (_, _, t) in enumerate(yes) if t]  # (v7.9) captions left empty (only unsafe sentences)
+    n_dropped = len(yes) - len(keep)
+    yes, events = [yes[i] for i in keep], [events[i] for i in keep]
     script_v2.WORDS_PER_SECOND = args.wps  # used by the schedule (speech_len) and the word budgets
     lines, muted = build_schedule(ctx, yes, half_lens, seed=args.seed)
     n_fill = 0
     if args.continuous:
         fills = fill_continuous(ctx, lines, yes, muted, half_lens, pause=args.fill_pause, min_fill=args.fill_min,
                                 seed=args.seed, reuse_after=args.fill_reuse, target=args.fill_target,
-                                max_silence=args.max_silence)
+                                max_silence=args.max_silence, stats=source != "yes" or args.stats_from_yes)
         n_fill = len(fills)
         lines = sorted(lines + fills, key=lambda l: (l.half, l.second))
     slots = time_slots([(h, s) for h, s, _ in yes if (h, s) not in muted] + [(l.half, l.second) for l in lines],
@@ -217,7 +220,8 @@ def main(args):
     print(f"{game}: {ctx.kind} match, {ctx.gender} | {len(events)} events ({source}), "
           f"halves {half_lens[0] // 60}/{half_lens[1] // 60} min | {len(lines)} no-flow lines "
           f"({n_mand} mandatory, {len(lines) - n_mand - n_fill} optional, {n_fill} continuous fill), "
-          f"{len(muted)} yes comments muted | LLM {args.llm}{' (FILL lines: templates)' if n_fill and not args.fill_llm else ''}")
+          f"{len(muted)} yes comments muted" + (f", {n_dropped} dropped (score / card / half claims)" if n_dropped
+                                                 else "") + f" | LLM {args.llm}{' (FILL lines: templates)' if n_fill and not args.fill_llm else ''}")
 
     llm = None
     if args.llm == "gemini":
@@ -361,7 +365,8 @@ if __name__ == "__main__":
                    help="previous lines shown to the LLM to avoid repeats (v7.6: 6, was 3)")
     p.add_argument("--seed", type=int, default=0, help="choice between template variants")
     p.add_argument("--wps", type=float, default=2.6,
-                   help="spoken words per second of the TTS voice (English 2.6; Vietnamese about 4.5 syllables). "
+                   help="spoken words per second of the TTS voice (English 2.6; OpenAI 'ash' measured 2.3 at x1, "
+                        "2.5 at x1.1; Vietnamese about 4.5 syllables). "
                         "voice/tts_v2.py prints the rate measured on the real clips")
     p.add_argument("--gap", type=float, default=0.3, help="seconds of silence kept before the next line")
     p.add_argument("--retries", type=int, default=1,
@@ -384,5 +389,8 @@ if __name__ == "__main__":
     p.add_argument("--min_llm_share", type=float, default=0.0,
                    help="(v7.5) stop with an error when the LLM wrote less than this share of the lines it was asked "
                         "for (e.g. 0.6): no silent fall-back to the templates")
+    p.add_argument("--stats_from_yes", action="store_true",
+                   help="(v7.9) --continuous with yes events: also say counts ('six corners so far') from the yes-model "
+                        "guesses (off: it sees far too many corners, e.g. 27 in a half)")
     p.add_argument("--out_dir", default=os.path.join("outputs", "no_flow_v2"))
     main(p.parse_args())

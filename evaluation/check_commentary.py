@@ -89,11 +89,16 @@ def audio_card(path, half, t0, t1):
     talk = sum(min(c["end"], t1) - c["start"] for c in clips)
     words = sum(len(c["text"].split()) for c in clips)
     edges = sorted((c["start"], c["end"]) for c in clips)
-    gaps = [b[0] - a[1] for a, b in zip(edges, edges[1:])] + [edges[0][0] - t0]
+    holes = [(a[1], b[0]) for a, b in zip(edges, edges[1:])] + [(t0, edges[0][0])]
+    worst = max(holes, key=lambda h: h[1] - h[0])
+    mmss = lambda s: f"{int(s) // 60:02d}:{int(s) % 60:02d}"
+    late = [c for c in clips if c.get("shift", 0) > 5]
     return {"clips": len(clips), "speech_share": round(talk / span, 2) if span > 0 else None,
-            "longest_silence_s": round(max(gaps), 1), "words_per_second": round(words / talk, 2) if talk else None,
+            "longest_silence_s": round(worst[1] - worst[0], 1),
+            "longest_silence_at": f"{mmss(worst[0])}-{mmss(worst[1])}",  # (v7.9) where it is
+            "words_per_second": round(words / talk, 2) if talk else None,
             "mean_speed": round(sum(c.get("speed", 1) for c in clips) / len(clips), 2),
-            "late_over_5s": sum(c.get("shift", 0) > 5 for c in clips)}
+            "late_over_5s": len(late), "late_at": [f"{mmss(c['start'])} (+{c['shift']:.0f} s)" for c in late]}
 
 
 # ---------------------------------------------------------------- from the video (Whisper)
@@ -215,13 +220,15 @@ def main(args):
         show("speech share", f"{100 * share:.0f}%", 0.35 <= share <= 0.65)
     silence = hd.get("longest_silence_s", au.get("longest_silence_s"))
     if silence is not None:
-        show("longest silence", f"{silence:.0f} s", silence <= 30)
+        where = au.get("longest_silence_at") if "longest_silence_s" not in hd else None
+        show("longest silence", f"{silence:.0f} s" + (f" at {where}" if where else ""), silence <= 30)
     wps = hd.get("words_per_second", au.get("words_per_second"))
     if wps is not None:
         show("words per second (speaking)", wps, 2.2 <= wps <= 3.4)
     if au:
         show("mean clip speed", f"x{au['mean_speed']}", au["mean_speed"] <= 1.25)
-        show("lines heard > 5 s late", au["late_over_5s"])
+        show("lines heard > 5 s late", au["late_over_5s"] if not au.get("late_at")
+             else f"{au['late_over_5s']}: {', '.join(au['late_at'][:8])}")
     if tl:
         show("events", f"{tl['events_source']} ({tl['yes_lines']} lines)")
         if tl["llm_share"] is not None:
