@@ -3,6 +3,39 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.0 (2026-12-02)
+Luồng NO chuyển sang **chế độ trực tiếp** (hướng A + B): trận được coi như đang đá, chưa có kết quả. Bản trước lấy tỉ số, người ghi bàn, thay người, số khán giả từ dữ liệu FIFA crawl sau trận, nên "biết trước" kết quả.
+
+- **`commentary/no_flow_v2.py --live`** (notebook test, cell 2: `LIVE = True`, mặc định).
+- **A. Chỉ dữ liệu có trước giờ bóng lăn** (`MatchContext(live=True)` trong `commentary/script_v2.py`):
+  - Không đọc `events.csv` và bàn thắng.
+  - Để trống các trường kết quả của `match_info`: số khán giả, tỉ số, đội thắng, số thẻ, số thay người, kiểm soát bóng, bù giờ.
+  - Phong độ và đối đầu chỉ lấy các trận trước ngày thi đấu.
+  - Vẫn dùng đội hình, dự bị, HLV, CLB, số trận và số bàn trước giải, đường đến trận.
+- **Không nói tỉ số:**
+  - Bỏ câu nhắc tỉ số, câu tóm tắt bàn thắng, thẻ, thay người.
+  - Các câu hết hiệp 1, đầu hiệp 2, 10 phút cuối, bù giờ, hết trận có khuôn riêng không tỉ số.
+  - Vòng loại trực tiếp: hết trận chỉ nói "hết thời gian thi đấu chính thức", vì có thể còn hiệp phụ.
+- **Không nói đội hình, dự bị sau giờ nghỉ hoặc sau lần thay người đầu tiên** luồng YES thấy, vì YES không cho biết ai vào sân, ai ra sân. CLB và số trận đội tuyển của cầu thủ vẫn được nói.
+- **B. Bàn thắng, phạt đền, thẻ từ luồng YES:**
+  - Câu NO ngắn, không tên, không đội, ví dụ "It's in the net! A goal here at New York/New Jersey Stadium!".
+  - Nhận ra từ caption hoặc nhãn của YES (`yes_reactions`).
+- **LLM:**
+  - Không nhận `SCORE`, thêm luật `LIVE_RULES`.
+  - Câu trả lời có từ về diễn biến trận (lead, goalless, level, scored…) mà câu khuôn không có thì bị loại (`live word`).
+- **`--live --events_from_fifa`** (khi Drive chưa có kết quả luồng YES): giả lập luồng YES bắt đúng hết, chỉ loại sự kiện, không tên. Bỏ lỗi thường.
+- **Cuối cell 10 in `LIVE leak check`:** số câu NO có thể nói thông tin chỉ có sau giờ bóng lăn (số khán giả, người ghi bàn, cầu thủ vào sân, thẻ). Bước này so với kết quả thật, chỉ để kiểm tra, không dùng để sinh câu.
+- **Chạy thử local Brazil – Norway, khuôn câu, không LLM:**
+
+  | Nguồn sự kiện | Câu NO | Có tiếng nói | Lặng dài nhất | Câu lộ kết quả |
+  |---|---|---|---|---|
+  | Luồng YES giả lập từ FIFA | 337 | 41% / 37% | 42,5 s | 0 |
+  | Luồng YES thật v7.8 | 242 | 42% / 42% | 42,5 s | 0 |
+
+  - Luồng YES thật v7.8 không bắt được bàn thắng nào (thật có 3), và báo 1 thẻ sai ở phút 2 - 18:27.
+  - Như vậy với YES hiện tại, bàn thắng chưa được bình luận.
+  - Chế độ cũ (`LIVE = False`) chạy như v7.9.
+
 ## v7.9 (2026-11-23)
 Sửa từ 2 file timeline của lần chạy v7.8 trên Colab (Brazil – Norway, 10 phút đầu hiệp 1). Bảng điểm v7.8: khoảng lặng dài nhất 63 giây, 6 câu đọc trễ hơn 5 giây.
 

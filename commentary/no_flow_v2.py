@@ -29,6 +29,11 @@ New version next to commentary/no_flow_llm.py (v1, ElevenLabs, kept unchanged). 
   detailed positions, clubs, caps before the tournament, ages, the way to this round; --fill_target spreads them over
   the half (e.g. 0.4 = the filler waits while someone spoke more than 40% of the last 5 minutes); the LLM is asked
   for flowing sentences (rules 11-12) and sees the last 6 lines (--history).
+- (v8.0) --live: the match is treated as being played now, with no result. Only data known before kick-off is used
+  (MatchContext(live=True)): no score, scorers, cards, changes or attendance; no line-up / bench lines after the break
+  or a change. Goals, penalties and cards the yes flow sees get a short line without names (yes_reactions). The LLM
+  gets no SCORE and LIVE_RULES; answers about the state of the match are rejected. --live --events_from_fifa = a
+  perfect yes flow simulated from the FIFA event types. A leak check against the real result ends the run.
 
 Output (<out_dir>/<game>/): commentary_timeline.json / .txt (yes + no lines), input of voice/tts_v2.py.
 
@@ -45,8 +50,8 @@ from argparse import ArgumentParser
 from commentary.commentary_timeline import format_game_time
 from commentary.no_flow_llm import events_from_fifa, events_from_yes, half_lengths, load_fifa_events, numbers_ok
 from commentary import script_v2
-from commentary.script_v2 import (MatchContext, build_schedule, fill_continuous, max_words, neutral_caption, speech_len,
-                       time_slots, word_count)
+from commentary.script_v2 import (MatchContext, build_schedule, events_from_fifa_live, fill_continuous, max_words,
+                                  neutral_caption, read_csv, speech_len, time_slots, word_count, yes_reactions)
 
 SYSTEM_PROMPT = """You are the lead TV commentator of a live football broadcast. A second voice describes the action on \
 the pitch. Your job is to say the key lines of the broadcast (welcome, half-time, second half, late game, full-time) \
@@ -101,6 +106,17 @@ the invitation to stay for the second half.
 - full_time: one part of the full-time moment, the one in the FACT: the final whistle and the score, or the \
 scorers, or what the result means, or the goodbye."""
 
+LIVE_RULES = """
+
+LIVE MATCH (this overrides every rule above about the score): the match is being played now and its result is not \
+known. The message has no SCORE. Never say a score, a result, who leads, who is winning or losing, who scored or made \
+a goal, who came on or went off, and never say goalless, nil, level or all square. Ignore every phase rule that asks \
+for the SCORE or the scorer: say only the FACT."""
+
+# (v8.0) live: words about the state of the match; rejected unless the FACT has them
+LIVE_WORDS = re.compile(r"\b(goalless|nil|leads?|leading|ahead|behind|level|all square|equali[sz]\w*|winning|losing|"
+                        r"in front|scored|scorer|scores|deficit|advantage)\b", re.I)
+
 BANNED = re.compile(r"\b(morning|afternoon|evening|tonight|weather|sunny|rain\w*|young|veteran|deserv\w*|"
                     r"brilliant|terrible|poor|amazing|incredible|legend\w*|crucial|fantastic|excellent|"
                     r"superb|impressive|dominant|disappointing|key|vital|star|strong|talented|influential|"
@@ -126,8 +142,9 @@ def build_message(ctx, line, last_event, said, gender, budget=None):
     match += f", {v['round_phrase']}" if v.get("round_phrase") else ""
     match += f", {v['stadium']}" if v.get("stadium") else ""
     match += f", {v['city']}" if v.get("city") else ""
-    rows = [f"PHASE: {line.phase}", f"GENDER: {gender}", f"MATCH: {match}", f"MINUTE: {v['minute']}",
-            f"SCORE: {v['score']}"]
+    rows = [f"PHASE: {line.phase}", f"GENDER: {gender}", f"MATCH: {match}", f"MINUTE: {v['minute']}"]
+    if not ctx.live:  # (v8.0) live: the score is not known, the LLM gets none
+        rows.append(f"SCORE: {v['score']}")
     if line.phase in ("half_time", "full_time") and v.get("scorers"):
         rows.append(f"SCORERS: {v['scorers']}")
     if budget is not None:
@@ -157,11 +174,16 @@ def name_tokens(ctx):
     return {plain(w) for n in names for w in re.findall(r"[\w'’-]{3,}", n)}
 
 
-def check(answer, message, fact, phase, budget=None, names=None):
+def check(answer, message, fact, phase, budget=None, names=None, live=False):
     """Reason the answer is rejected, or None if it can be used. names: name_tokens(ctx), to catch a player of the
-    match who is not in the message even at the start of a sentence."""
+    match who is not in the message even at the start of a sentence. live (v8.0): no word about the state of the
+    match (lead, goalless...) unless the FACT has it."""
     if not answer:
         return "empty"
+    if live:
+        m = LIVE_WORDS.search(answer)
+        if m and not re.search(rf"\b{re.escape(m.group(0))}\b", fact, re.I):
+            return f"live word '{m.group(0)}'"
     words = len(answer.split())
     limit = max(45 if phase in LONG_PHASES else 30, len(fact.split()) + 8)
     if budget is not None:
@@ -190,21 +212,69 @@ def check(answer, message, fact, phase, budget=None, names=None):
     return None
 
 
+def leak_check(meta, timeline):
+    """(v8.0) live mode: no-flow lines that may say something known only after kick-off. The post-match files
+    (goals.csv, events.csv, match_info) are read here only to check the output, never to write it.
+    -> [(gameTime, reason, text)]"""
+    info = {r["field"]: r["value"] for r in read_csv(os.path.join(meta, "match_info.csv"))}
+    events = read_csv(os.path.join(meta, "events.csv"))
+    att = re.sub(r"\D", "", info.get("attendance") or "")
+    scorers = {r.get("scorer") or r.get("player") for r in read_csv(os.path.join(meta, "goals.csv"))} - {None, ""}
+    subs_on = {r.get("player") for r in events if r.get("type_name") == "Substitution"} - {None, ""}
+    booked = {r.get("player") for r in events if "card" in (r.get("type_name") or "").lower()} - {None, ""}
+
+    def surname(n):
+        return plain(n.split()[-1]) if n and n.split() else ""
+    out = []
+    for c in timeline:
+        if c["flow"] != "no":
+            continue
+        text, low = c["text"], plain(c["text"])
+        reason = None
+        if att and len(att) >= 4 and (att in re.sub(r"[,.\s]", "", text)):
+            reason = "attendance"
+        elif LIVE_WORDS.search(text) and not LIVE_WORDS.search(c.get("fact", "")):
+            reason = f"state of the match ('{LIVE_WORDS.search(text).group(0)}')"
+        for sentence in re.split(r"(?<=[.!?])\s+", low):
+            if reason:
+                break
+            # (a player's goals before the tournament are pre-match facts: 'scored ... before' is not a leak)
+            for group, pat, why in ((scorers, r"\bscores\b|\bscored\b(?!.*\bbefore\b)|goal!|\bthe net\b|from the spot|"
+                                              r"\bopens the scoring\b|\bmakes it\b", "scorer"),
+                                    (subs_on, r"comes? on|came on|replac|\bon for\b|substitution|\bchange\b", "substitute"),
+                                    (booked, r"card|book", "card")):
+                hit = next((n for n in group if surname(n) and re.search(rf"\b{re.escape(surname(n))}\b", sentence)
+                            and re.search(pat, sentence)), None)
+                if hit:
+                    reason = f"{why} {hit}"
+                    break
+        if reason:
+            out.append((c["gameTime"], reason, text))
+    return out
+
+
 def main(args):
     meta = args.metadata
-    ctx = MatchContext(meta)
+    ctx = MatchContext(meta, live=args.live)
     game = os.path.basename(os.path.normpath(meta))
     if args.yes_events:
         events, source = events_from_yes(args.yes_events), "yes"
+    elif args.live:  # (v8.0) a perfect yes flow simulated from the FIFA events: type only, no name / team / score
+        events, source = events_from_fifa_live(load_fifa_events(meta)), "fifa_live"
     else:
         events, source = events_from_fifa(load_fifa_events(meta)), "fifa"
     half_lens = half_lengths(args.video_dir, events)
+    reactions = yes_reactions(events) if args.live else []
+    if args.live:
+        print(f"LIVE mode: data known before kick-off only; {len(reactions)} goal / penalty / card moments seen by "
+              f"the {'yes flow' if source == 'yes' else 'simulated yes flow (FIFA types, no names)'}: "
+              + ", ".join(f"{k} {format_game_time(h, int(s))}" for h, s, k in reactions))
     yes = [(h, s, neutral_caption(text) if source == "yes" else text) for (h, s), text, _, _ in events]
     keep = [i for i, (_, _, t) in enumerate(yes) if t]  # (v7.9) captions left empty (only unsafe sentences)
     n_dropped = len(yes) - len(keep)
     yes, events = [yes[i] for i in keep], [events[i] for i in keep]
     script_v2.WORDS_PER_SECOND = args.wps  # used by the schedule (speech_len) and the word budgets
-    lines, muted = build_schedule(ctx, yes, half_lens, seed=args.seed)
+    lines, muted = build_schedule(ctx, yes, half_lens, seed=args.seed, reactions=reactions)
     n_fill = 0
     if args.continuous:
         fills = fill_continuous(ctx, lines, yes, muted, half_lens, pause=args.fill_pause, min_fill=args.fill_min,
@@ -229,7 +299,7 @@ def main(args):
         rpm = 12 if args.rpm is None else args.rpm
         llm = Gemini(read_key(), args.backend, min_interval=60.0 / rpm if rpm else 0)
         pool = ModelPool(args.llm_model)
-        system = SYSTEM_PROMPT.format(language=args.language)
+        system = SYSTEM_PROMPT.format(language=args.language) + (LIVE_RULES if args.live else "")
         print(f"Gemini backend {llm.backend}, models (in order) {', '.join(pool.models)}")
     elif args.llm == "openai":  # (v5.9) gpt-4o-mini writes the lines; voice/tts_v2.py --engine openai reads them
         from api.gemini_client import ModelPool, read_key
@@ -237,7 +307,7 @@ def main(args):
         rpm = 300 if args.rpm is None else args.rpm
         llm = OpenAIChat(read_key("OPENAI_API_KEY"), min_interval=60.0 / rpm if rpm else 0)
         pool = ModelPool(args.openai_model)
-        system = SYSTEM_PROMPT.format(language=args.language)
+        system = SYSTEM_PROMPT.format(language=args.language) + (LIVE_RULES if args.live else "")
         print(f"OpenAI LLM {', '.join(pool.models)}")
     t0, t1 = clock(args.llm_start), clock(args.llm_end)
 
@@ -276,7 +346,8 @@ def main(args):
                 except Exception as e:  # network / no quota left: keep the template line
                     answer = ""
                     print(f"  LLM error: {str(e)[:160]}")
-                reason = check(answer, message, line.text, line.phase, budget, names) if model else "no answer"
+                reason = (check(answer, message, line.text, line.phase, budget, names, live=args.live) if model
+                          else "no answer")
                 if not reason or not reason.startswith("too long") or attempt == args.retries:
                     break
                 n_retry += 1  # too long for the slot: ask again, shorter
@@ -305,7 +376,7 @@ def main(args):
     out_dir = os.path.join(args.out_dir, game)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "commentary_timeline.json"), "w", encoding="utf-8") as f:
-        json.dump({"game": game, "script": "2.0", "events_source": source, "llm": args.llm,
+        json.dump({"game": game, "script": "2.0", "events_source": source, "live": args.live, "llm": args.llm,
                    "llm_model": (args.openai_model if args.llm == "openai" else args.llm_model) if llm else None, "half_lengths": half_lens, "gender": ctx.gender,
                    "wps": args.wps, "gap": args.gap, "comments": timeline}, f, indent=2, ensure_ascii=False)
     with open(os.path.join(out_dir, "commentary_timeline.txt"), "w", encoding="utf-8") as f:
@@ -331,6 +402,10 @@ def main(args):
           f", {n_retry} asked again shorter | speech {args.wps} words/s: {len(over)} lines (yes "
           f"{sum(c['flow'] == 'yes' for c in over)}, no {sum(c['flow'] == 'no' for c in over)}) longer than their "
           f"slot (voice/tts_v2.py speeds them up) -> {os.path.join(out_dir, 'commentary_timeline.txt')}")
+    if args.live:  # (v8.0) did a line say something that was not known at kick-off?
+        leaks = leak_check(meta, timeline)
+        print(f"LIVE leak check: {len(leaks)} no-flow lines may say something known only after kick-off"
+              + "".join(f"\n  {t} [{why}] {text}" for t, why, text in leaks))
     if llm and n_asked:  # (v7.5) never fall back to templates without saying so
         share = n_llm / n_asked
         print(f"LLM wrote {n_llm} of the {n_asked} lines it was asked for ({100 * share:.0f}%)")
@@ -392,5 +467,10 @@ if __name__ == "__main__":
     p.add_argument("--stats_from_yes", action="store_true",
                    help="(v7.9) --continuous with yes events: also say counts ('six corners so far') from the yes-model "
                         "guesses (off: it sees far too many corners, e.g. 27 in a half)")
+    p.add_argument("--live", action="store_true",
+                   help="(v8.0) live match, no result yet: only data known before kick-off (no score, scorers, "
+                        "cards, changes, attendance); goals / penalties / cards come from the yes flow as short lines "
+                        "without names. With --events_from_fifa: a perfect yes flow simulated from the FIFA event "
+                        "types (no names). Ends with a leak check against the real result")
     p.add_argument("--out_dir", default=os.path.join("outputs", "no_flow_v2"))
     main(p.parse_args())

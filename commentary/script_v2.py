@@ -159,17 +159,34 @@ class Goal:
     away: int
 
 
+# (v8.0) match_info fields known only during / after the match: blank in live mode
+POST_MATCH_FIELDS = ("attendance", "home_score", "away_score", "half_time_score", "winner", "goals_total",
+                     "yellow_cards", "red_cards", "substitutions", "timeline_events", "home_possession",
+                     "away_possession", "home_penalties", "away_penalties", "first_half_added_minutes",
+                     "second_half_added_minutes", "aggregate_home", "aggregate_away")
+
+
 class MatchContext:
-    def __init__(self, metadata_dir):
+    def __init__(self, metadata_dir, live=False):
+        """(v8.0) live: the match is being played and has no result yet. Only what is known before kick-off is
+        read: no events.csv / goals (score, scorers, cards, changes), no attendance, no result fields, form and
+        head-to-head rows only before the match date. In-match events come from the yes flow."""
         d = metadata_dir
+        self.live = live
         self.info = {r["field"]: r["value"] for r in read_csv(os.path.join(d, "match_info.csv"))}
+        if live:
+            self.info = {k: ("" if k in POST_MATCH_FIELDS else v) for k, v in self.info.items()}
+        date = (self.info.get("date_utc") or self.info.get("date_local") or "")[:10]
+
+        def before(rows):  # (v8.0) live: rows dated on / after the match day are not known yet
+            return [r for r in rows if not live or not date or not r.get("date") or r["date"][:10] < date]
         self.staff = read_csv(os.path.join(d, "staff.csv"))
         self.lineups = read_csv(os.path.join(d, "lineups.csv"))
-        self.form = read_csv(os.path.join(d, "form.csv"))
-        self.h2h = read_csv(os.path.join(d, "head_to_head.csv"))
+        self.form = before(read_csv(os.path.join(d, "form.csv")))
+        self.h2h = before(read_csv(os.path.join(d, "head_to_head.csv")))
         self.standings = read_csv(os.path.join(d, "standings_before.csv"))
         self.events = []
-        for r in read_csv(os.path.join(d, "events.csv")):
+        for r in ([] if live else read_csv(os.path.join(d, "events.csv"))):
             if not r.get("half"):  # half-time rows (no time): before the second half
                 if r.get("period") == "4":
                     r = dict(r, half="2", second="0", minute="45'")
@@ -182,7 +199,6 @@ class MatchContext:
         # (v7.6) optional files of the multi-source crawl: only facts known before kick-off are read from them
         self.wiki_lineups = read_csv(os.path.join(d, "wikipedia", "lineups.csv"))  # position only
         self.squads = read_csv(os.path.join(d, "wikipedia", "squads.csv"))  # club, caps before the tournament
-        date = (self.info.get("date_utc") or self.info.get("date_local") or "")[:10]
         self.path = [r for r in read_csv(os.path.join(d, "tournament_path.csv"))
                      if r.get("finished", "True") == "True" and (not date or r.get("date", "") < date)]
         self.enriched = self._enrich_players()
@@ -325,6 +341,11 @@ class MatchContext:
 
     def vars_at(self, half, second):
         v = dict(self.base)
+        if self.live:  # (v8.0) score unknown: every template that needs it cannot be filled (fill -> None)
+            v.update(home_goals="", away_goals="", score="", minute=game_minute(half, second), margin="",
+                     lead_score="", scorers="", leader="", trailer="", score_phrase="", state="live", winner="",
+                     loser="")
+            return v
         h, a = self.score(half, second)
         v.update(home_goals=h, away_goals=a, score=f"{self.home} {h}, {self.away} {a}",
                  minute=game_minute(half, second), margin=num_word(abs(h - a)),
@@ -411,13 +432,18 @@ TEMPLATES = {
         (state_is("draw"), "Half-time, and it's all square: {score}."),
         (state_is("lead1", "lead2"), "That's half-time. {leader} lead {lead_score}."),
         (state_is("lead1", "lead2"), "The whistle goes for the break with {leader} in front, {score}."),
+        (state_is("live"), "The referee blows for half-time here at {stadium}."),  # (v8.0) live: no score
+        (state_is("live"), "That's half-time here in {city}."),
     ],
     "C1b": [(lambda v: bool(v["scorers"]), "The goals so far: {scorers}.")],
     "C2": [(None, "Stay with us, the second half is coming up."),
            (None, "Don't go anywhere, we'll be back for the second half.")],
     "D1": [(None, "The second half is under way. {score}."),
-           (None, "We're back under way for the second half, {score_phrase}.")],
+           (None, "We're back under way for the second half, {score_phrase}."),
+           (state_is("live"), "The second half is under way here at {stadium}.")],
     "F1": [
+        (state_is("live"), "Ten minutes of normal time left."),
+        (state_is("live"), "About ten minutes to go here."),
         (state_is("nil", "draw"), "Ten minutes to go, and it's still level: {score}."),
         (state_is("lead1"), "Ten minutes left. {leader} lead {lead_score}; can {trailer} find a reply?"),
         (state_is("lead2"), "Ten minutes to go, and {leader} lead {lead_score}."),
@@ -426,8 +452,13 @@ TEMPLATES = {
         (state_is("nil", "draw"), "We're into stoppage time, and it's {score}."),
         (state_is("lead1"), "Into stoppage time: {leader} lead {lead_score}, and {trailer} are running out of time."),
         (state_is("lead2"), "Into stoppage time now, {score}."),
+        (state_is("live"), "We're into stoppage time."),
     ],
     "G1": [
+        # (v8.0) live: the result is not known. In a knockout tie the whistle may lead to extra time, not the end
+        (lambda v: v["state"] == "live" and v["kind"] in ("knockout", "final"),
+         "The whistle goes at the end of normal time here."),
+        (lambda v: v["state"] == "live" and v["kind"] not in ("knockout", "final"), "That's the final whistle here."),
         (state_is("lead1", "lead2"), "That's full-time! {score}."),
         (state_is("lead1", "lead2"), "The final whistle goes: {winner} win {lead_score}."),
         (state_is("nil"), "Full-time, and it finishes goalless: {score}."),
@@ -438,9 +469,12 @@ TEMPLATES = {
         (lambda v: v["kind"] == "knockout" and v["winner"], "{winner} are through to the {next_stage}; {loser} are out."),
         (lambda v: v["kind"] == "final" and v["winner"], "{winner} are the {competition} champions!"),
         (lambda v: v["kind"] == "group" and v["winner"], "{winner} take the three points in Group {group}."),
-        (lambda v: v["kind"] == "group" and not v["winner"], "A point each in Group {group}."),
+        (lambda v: v["kind"] == "group" and not v["winner"] and v["state"] != "live", "A point each in Group {group}."),
         (lambda v: v["kind"] == "league" and v["winner"], "{winner} take the three points on matchday {matchday_word}."),
-        (lambda v: v["kind"] == "league" and not v["winner"], "The points are shared on matchday {matchday_word}."),
+        (lambda v: v["kind"] == "league" and not v["winner"] and v["state"] != "live",
+         "The points are shared on matchday {matchday_word}."),
+        (lambda v: v["kind"] == "knockout" and v["state"] == "live",
+         "One of these two teams goes through to the {next_stage}; the other goes home."),
     ],
     "G4": [(None, "Thanks for joining us from {stadium}. Goodbye."),
            (None, "That's all from {city}. Thank you for watching, and goodbye.")],
@@ -614,8 +648,10 @@ def optional_text(ctx, code, v, rng, said_players):
 
 
 def build_schedule(ctx, yes_events, half_lens, seed=0, after_event=15, before_event=10, min_gap=45,
-                   score_every=600, score_quiet=180, optional_gap=120, goal_quiet=120, live_delay=30):
+                   score_every=600, score_quiet=180, optional_gap=120, goal_quiet=120, live_delay=30, reactions=()):
     """Lines of the no flow, sorted by time. yes_events: [(half, second, text)] of the yes flow.
+    reactions: (v8.0, live) [(half, second, kind)] from yes_reactions(): a short line for a goal / penalty / card the
+    yes flow saw, without team, player or score (the yes captions of these moments are dropped as unsafe).
 
     Mandatory lines are placed first (moved later to the first free spot, at most a short delay; if there is none
     they keep their time and the yes comments they overlap are muted). Optional lines fill the long gaps.
@@ -674,6 +710,10 @@ def build_schedule(ctx, yes_events, half_lens, seed=0, after_event=15, before_ev
         topic, text = news_line(ctx, rows, half, second)
         if text and second < half_lens[half - 1]:
             add(half, second + (5 if second == 0 else 0), "B1", text, live_delay, topic=topic)
+    for half, second, kind in reactions:  # (v8.0) live: what the yes flow saw, no names, no score
+        text = fill(REACT_TEXT[kind][0], V(half, second)) or REACT_TEXT[kind][1]
+        if second < half_lens[half - 1]:
+            add(half, second + 1, "B1", text, live_delay, topic=kind)
     for r in ctx.events:  # hydration breaks
         if r["type_name"] == "Delay" and r["half"] in (1, 2) and "hydration" in (r.get("description") or "").lower():
             add(r["half"], r["second"], "B3", "A short break for the players to take on water.", 60, topic="break")
@@ -722,6 +762,9 @@ def build_schedule(ctx, yes_events, half_lens, seed=0, after_event=15, before_ev
             if free >= optional_gap and t - last_no >= min_gap and t - last_goal >= goal_quiet:
                 recent = [l.topic for l in prev_lines[-2:]]
                 for code in OPTIONAL:
+                    if ctx.live and code.startswith(LINEUP_CODES) and (half >= 2 or any(
+                            h == half and s <= t and SUB_RE.search(txt) for h, s, txt in yes_events)):
+                        continue  # (v8.0) live: line-up / bench no longer known after the break or a change
                     limit = 2 if code.startswith(("numbers_", "lineup_")) else 1
                     topic = code.split("_")[0]
                     if used.get(code, 0) >= limit or (len(recent) == 2 and recent[0] == recent[1] == topic):
@@ -751,6 +794,7 @@ UNIT_TEXT = {"DF": ["{team}'s back line: {names}.", "In defence for {team}: {nam
              "MF": ["In the {team} midfield: {names}.", "{team}'s midfield today: {names}."],
              "FW": ["Up front for {team}: {names}.", "Leading the line for {team}: {names}."]}
 PLAYER_CATS = ("player", "unit", "club", "caps")  # items about players who may have gone off
+LINEUP_CATS = ("player", "unit", "bench")  # (v8.0) live: who plays where / who is on the bench, stale after a change
 MONTHS = "January February March April May June July August September October November December".split()
 
 
@@ -802,10 +846,11 @@ class Filler:
                "save": (r"\bsave", "save", "saves"), "free_kick": (r"free[- ]kick", "free kick", "free kicks"),
                "offside": (r"offside", "offside", "offsides"), "yellow": (r"yellow card|booked", "yellow card",
                                                                           "yellow cards")}
-    def __init__(self, ctx, yes_events=(), reuse_after=1500, seed=0):
+    def __init__(self, ctx, yes_events=(), reuse_after=1500, seed=0, subs=()):
         # (v7.5) a fact (all its wordings) is said again only after `reuse_after` seconds (25 min; was 3 min for the
         # last-resort reuse): when everything has been said, the filler stays silent instead of repeating
         self.ctx, self.reuse_after = ctx, reuse_after
+        self.subs = sorted(subs)  # (v8.0) (half, second) of the changes the yes flow saw (no names)
         self.rng = random.Random(seed)
         self.items = self._static_items()
         self.last_cat = {c: -1e9 for c in self.COOLDOWN}
@@ -1010,7 +1055,14 @@ class Filler:
                     it.last = max(it.last, now)
 
     # ---------------- dynamic items
+    def lineup_changed(self, half, second):
+        """(v8.0) live: who is on the pitch is not known any more after the break or the first change the yes flow
+        saw (it gives no names), so no line about the line-up, a unit or the bench from then on."""
+        return self.ctx.live and (half >= 2 or any((h, s) <= (half, second) for h, s in self.subs))
+
     def _score(self, half, second):
+        if self.ctx.live:  # (v8.0) the score is not known
+            return []
         v = self.ctx.vars_at(half, second)
         when = minute_words(v["minute"]) or "this game"
         h, a = v["home_goals"], v["away_goals"]
@@ -1099,7 +1151,8 @@ class Filler:
         off = self.gone_off(half, second)
         # (v7.8) relaxed: a long silence and nothing new left: a fact said at least half of reuse_after ago may come back
         reuse = self.reuse_after / 2 if relaxed else self.reuse_after
-        old = sorted((it for it in self.items if it.uses and now - it.last >= reuse and not (
+        stale = LINEUP_CATS if self.lineup_changed(half, second) else ()
+        old = sorted((it for it in self.items if it.uses and now - it.last >= reuse and it.category not in stale and not (
                       it.category in PLAYER_CATS and any(name in it.variants[0] for name in off))),
                      key=lambda it: (it.category == last, now - self.last_cat[it.category] < self.COOLDOWN[it.category],
                                      it.last))
@@ -1137,6 +1190,8 @@ class Filler:
                         self.last_keys = [key]
                         return texts[0]
             return None
+        if cat in LINEUP_CATS and self.lineup_changed(half, second):
+            return None
         pool = [it for it in self.items if it.category == cat]
         if cat in PLAYER_CATS:  # not a player who has already gone off (substitution, red card)
             off = self.gone_off(half, second)
@@ -1173,7 +1228,8 @@ def fill_continuous(ctx, lines, yes_events, muted, half_lens, pause=0.7, margin=
     the goodbye (G4) or the extra-time line (H1). Returns the new lines (code FILL, topic = what they talk about)."""
     said = [(h, s, t) for h, s, t in yes_events if (h, s) not in muted]
     # (v7.9) stats=False: no 'Twenty-seven corners so far' counted from yes-model guesses (it sees too many corners)
-    filler = Filler(ctx, said if stats else (), seed=seed, reuse_after=reuse_after)
+    filler = Filler(ctx, said if stats else (), seed=seed, reuse_after=reuse_after,
+                    subs=[(h, s) for h, s, t in said if SUB_RE.search(t)])
     for l in lines:  # (v7.5) facts the script says itself are not said again by the filler
         if l.facts:
             filler.mark(l.facts, l.half * 10000 + l.second)
@@ -1261,3 +1317,62 @@ def neutral_caption(text):
 YES_UNSAFE = re.compile(r"\bscore (is|was|stands)\b|\b\d+\s*[:–-]\s*\d+\b|\bscor(es|ed)\b|\bgoal!|\bbooked\b"
                         r"|\b(yellow|red) card\b|\bsent off\b|\b(first|second) half\b|\bhalf[- ]time\b"
                         r"|\bfull[- ]time\b|\bfinal whistle\b|\bdressing rooms?\b", re.I)
+
+
+# ---------------------------------------------------------------- (v8.0) live mode: events from the yes flow only
+# A live match has no result yet: the no flow knows only what was known before kick-off (MatchContext(live=True)).
+# What happens on the pitch comes from the yes flow, which gives no player, no team and no score.
+
+LINEUP_CODES = ("lineup_", "bench_", "numbers_")
+SUB_RE = re.compile(r"substitut|\breplace[sd]?\b|\bcomes? on\b|\bmakes? a change\b|\bhas decided to make a change\b", re.I)
+# goal / penalty / card seen by the yes flow (its caption, or its label when the model gives a real one)
+REACT_PATTERNS = [("goal", re.compile(r"\bscores\b|\bscored\b|\bgoal!|\bfinds the (back of the )?net\b"
+                                      r"|\bin(to)? the back of the net\b", re.I)),
+                  ("penalty", re.compile(r"\bpenalty (is )?(awarded|given)\b|\bpoints to the spot\b"
+                                         r"|\bawards? a penalty\b", re.I)),
+                  ("card", re.compile(r"\b(is|has been|gets) booked\b|\b(shows?|shown) (him )?a (yellow|red) card\b"
+                                      r"|\bsent off\b", re.I))]
+REACT_LABELS = {"soccer-ball": "goal", "soccer-ball-own": "goal", "penalty": "penalty", "y-card": "card",
+                "r-card": "card", "yr-card": "card", "Goal!": "goal", "Penalty Goal": "goal", "Own goal": "goal",
+                "Penalty Awarded": "penalty", "Yellow card": "card", "Red card": "card", "Second yellow card": "card"}
+# (template with match variables, fallback without): no team, no player, no score
+REACT_TEXT = {"goal": ("It's in the net! A goal here at {stadium}!", "It's in the net! A goal!"),
+              "penalty": ("The referee points to the spot: a penalty!", "A penalty!"),
+              "card": ("The referee shows a card.", "A card from the referee.")}
+
+
+def yes_reactions(events, merge=60):
+    """events: [((half, second), text, label, confidence)] (events_from_yes / events_from_fifa_live) ->
+    [(half, second, kind)], kind goal / penalty / card; the same kind within `merge` seconds counts once."""
+    out = []
+    for (half, second), text, label, _ in events:
+        kind = REACT_LABELS.get(label or "")
+        if not kind:
+            kind = next((k for k, pat in REACT_PATTERNS if pat.search(text or "")), None)
+        if kind and not any(h == half and k == kind and 0 <= second - s < merge for h, s, k in out):
+            out.append((half, second, kind))
+    return out
+
+
+# FIFA event -> what a perfect yes flow would say (no name, no team); None = said by the no flow (REACT_TEXT)
+FIFA_LIVE_TEXT = {"Goal!": None, "Penalty Goal": None, "Own goal": None, "Penalty Awarded": None, "Yellow card": None,
+                  "Red card": None, "Second yellow card": None, "Substitution": "A substitution is being made.",
+                  "Corner": "A corner kick.", "Attempt at Goal": "A shot at goal.", "Attempt Missed": "A shot, off target.",
+                  "Offside": "The flag is up for offside.", "VAR": "The referee checks with VAR.",
+                  "Penalty Missed": "The penalty is missed.", "Goal Prevention": "A save."}
+
+
+def events_from_fifa_live(fifa_events):
+    """(v8.0) --live --events_from_fifa: a perfect yes flow simulated from events.csv (the minute of each FIFA event,
+    its type only: no player, no team, no score). Fouls are left out. -> events like events_from_yes."""
+    seen, events = set(), []
+    for r in fifa_events:
+        kind = r.get("type_name", "")
+        if kind not in FIFA_LIVE_TEXT:
+            continue
+        key = (int(r["half"]), int(r["second"]))
+        if (key, kind) in seen:
+            continue
+        seen.add((key, kind))
+        events.append((key, FIFA_LIVE_TEXT[kind] or "", kind, None))
+    return sorted(events, key=lambda e: e[0])
