@@ -3,6 +3,41 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.1 (2026-12-03)
+Thêm **`evaluation/latency_bench.py`**: đo độ trễ bình luận khi phát trực tiếp, tính từ lúc sự kiện xảy ra trên sân đến lúc câu bình luận bắt đầu phát. Phục vụ hướng nghiên cứu giảm độ trễ. Không đổi code luồng YES / NO.
+
+- **Chia độ trễ thành 6 phần:**
+  1. **Chờ nhìn thêm:** đoạn hình của model YES lấy cả 15 giây sau khung hình đang xét, nên điểm của giây i chỉ có sau 14 giây (cửa sổ 30 giây, 1 khung hình/giây). `--lookahead 0` giả lập model chỉ nhìn quá khứ.
+  2. **Quyết định:** NMS hiện tại cần cả hiệp. Script chạy lại từng giây với các chính sách trực tiếp:
+     - `first`: nói ngay khi điểm vượt ngưỡng;
+     - `peak<d>`: nói khi điểm là đỉnh trong ±d giây, tức chờ thêm d giây;
+     - `offline`: pipeline hiện tại, chỉ dùng để so độ chính xác.
+  3. **Tính toán:** thời gian model bắt sự kiện chạy 1 đoạn hình và model caption sinh 1 câu.
+  4. **LLM:** thời gian đến token đầu tiên.
+  5. **TTS:** thời gian đến byte âm thanh đầu tiên. Bước 4 và 5 chỉ đo khi có `--api_trials N` và `OPENAI_API_KEY`; key chỉ đọc từ biến môi trường.
+  6. **Chờ câu đang phát:** đọc từ `commentary_timeline.json`. Có 2 con số:
+     - đúng theo timeline: timeline được xếp khi đã biết trước sự kiện, nên quá lạc quan;
+     - kiểu trực tiếp: sự kiện rơi vào giây bất kỳ, gặp câu NO đang đọc thì phải chờ.
+- **Bộ phát hiện:**
+  - `--detector model`: checkpoint đã train;
+  - `--random_init`: model chưa train, chỉ để thử code;
+  - `--detector oracle`: bộ phát hiện hoàn hảo, cho mức độ trễ thấp nhất mà riêng phần chờ nhìn thêm và quyết định đã gây ra.
+- **Nhãn chuẩn:**
+  - `Labels-v2.json` (chính xác khoảng 1 giây) nếu có;
+  - nếu không thì `Labels-caption.json`: thời điểm của bình luận chữ trực tiếp, lệch nhiều.
+  
+  `events.csv` của FIFA chỉ có phút, không dùng được.
+- **Kết quả:** `summary.json`, `sweep.csv` (mọi chính sách × ngưỡng: recall, độ trễ p50 / p90, recall@δ), `per_label.csv`, `latency_curves.png`.
+- **Chạy thử local** (10 trận caption-2024, bộ phát hiện hoàn hảo, ngưỡng 0.4, sai số vị trí ±15 giây):
+
+  | Chính sách | Chờ nhìn thêm 14 giây (như hiện tại): độ trễ p50 | Chỉ nhìn quá khứ: độ trễ p50 | Recall |
+  |---|---|---|---|
+  | peak1 | 15 giây | 1 giây | 0,98 |
+  | peak3 | 17 giây | 3 giây | 0,98 |
+  | peak5 | 19 giây | 5 giây | 0,98 |
+
+  Với timeline NO Brazil – Norway (giả lập v8.0): 38% số giây rơi vào lúc câu NO đang đọc. Khi đó sự kiện phải chờ p50 3,7 giây, p90 8,2 giây. Model chưa train chạy 1 đoạn hình trên CPU mất khoảng 0,02 giây. Chưa đo model đã train, LLM và TTS (máy local không có checkpoint và key).
+
 ## v8.0 (2026-12-02)
 Luồng NO chuyển sang **chế độ trực tiếp** (hướng A + B): trận được coi như đang đá, chưa có kết quả. Bản trước lấy tỉ số, người ghi bàn, thay người, số khán giả từ dữ liệu FIFA crawl sau trận, nên "biết trước" kết quả.
 
