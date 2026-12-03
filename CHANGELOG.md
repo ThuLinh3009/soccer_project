@@ -3,6 +3,23 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.2 (2026-12-03)
+Thêm **`docs/PAPER_PROPOSAL.md`**: đề xuất bài báo hội thảo "bình luận bóng đá trực tiếp, không nhìn trước tương lai". Không đổi code.
+
+- 5 câu hỏi nghiên cứu (RQ1–RQ5) và 5 đóng góp (C1–C5).
+- Dữ liệu: 471 trận SoccerNet-Caption, Labels-v2, metadata trước trận và sau trận, căn lại giờ caption.
+- Phương pháp:
+  - luồng YES nhân quả (cửa sổ lệch `--future_s`);
+  - cam kết sớm;
+  - nói hai nhịp "gọi rồi nói tiếp";
+  - luồng NO không lộ thông tin tương lai.
+- Pipeline 10 bước, ghi rõ code có sẵn và code cần viết.
+- Đánh giá:
+  - luồng YES: Recall@δ, LA-METEOR@δ, chia độ trễ thành từng phần;
+  - luồng NO: 3 lớp, không cần câu đáp án, không so từng câu với audio gốc;
+  - người chấm.
+- Kết quả sơ bộ, hạn chế, kế hoạch thời gian, nơi nộp.
+
 ## v8.1 (2026-12-03)
 Thêm **`evaluation/latency_bench.py`**: đo độ trễ bình luận khi phát trực tiếp, tính từ lúc sự kiện xảy ra trên sân đến lúc câu bình luận bắt đầu phát. Phục vụ hướng nghiên cứu giảm độ trễ. Không đổi code luồng YES / NO.
 
