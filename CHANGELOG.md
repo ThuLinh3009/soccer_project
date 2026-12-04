@@ -3,6 +3,25 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.4 (2026-12-04)
+Sửa lỗi notebook tải 720p **chỉ tải về file nhãn JSON, không có video**.
+
+- **Nguyên nhân:**
+  - Hugging Face cho **xem danh sách file** của repo video gated mà không cần quyền, nên script vẫn liệt kê đủ 1100 video.
+  - Đến lúc **tải file** thì bị chặn (`GatedRepoError 401`): script in một dòng lỗi, tải tiếp nhãn từ repo công khai `SN-Labels` rồi kết thúc.
+  - Kết quả là trên Drive chỉ có `Labels-v2.json` / `Labels-caption.json`.
+- **`features/download_videos.py`:**
+  - Kiểm tra quyền tải (`auth_check`) trước khi tải. Không có quyền thì in hướng dẫn và **dừng, không tải gì**: tài khoản đã được SoccerNet duyệt, token loại Read hoặc Fine-grained có quyền đọc repo gated, Colab Secret `HF_TOKEN`.
+  - Lỗi 401/403 giữa chừng cũng dừng kèm hướng dẫn đó, không báo nhầm là "Drive đầy".
+  - **Tải video trước, nhãn sau** (khoảng 1000 file nhỏ, ghi lên Drive chậm).
+  - Mỗi file in dòng `downloading … (x GB) ...` lúc bắt đầu, để biết đang tải.
+- **Notebook `colab_download_720p`:**
+  - Cell đăng nhập kiểm tra quyền tải ngay, báo ✅ hoặc ❌ kèm cách sửa.
+  - Cell kiểm tra in thêm số video đang nằm ở ổ tạm Colab, chưa chép lên Drive.
+- **Chạy thử local:**
+  - Với token giả (`HF_TOKEN=hf_invalid…`): báo `access … NO`, thoát mã 1, thư mục đích trống.
+  - Với tài khoản đã được duyệt: chạy bình thường. Trước đó (bản v8.3) đã tải thử thành công 1 file 720p.
+
 ## v8.3 (2026-12-04)
 Thêm công cụ tải video SoccerNet **720p** lên Google Drive (cho SoccerNarrate và phần người chấm của bài báo).
 

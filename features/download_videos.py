@@ -70,6 +70,29 @@ def gb(n):
     return n / 1e9
 
 
+ACCESS_HELP = ("\nThe Hugging Face token has no access to the gated video repo (the labels repo is public, the videos are "
+               "not):\n"
+               "  1. the token must belong to the Hugging Face account that SoccerNet approved on\n"
+               "     https://huggingface.co/datasets/SoccerNet/SoccerNet_raw_HQ (logged in, the page must not ask to "
+               "request access);\n"
+               "  2. token type 'Read', or 'Fine-grained' with 'Read access to contents of all public gated repos you "
+               "can access' ticked;\n"
+               "  3. on Colab: Secrets -> HF_TOKEN with Notebook access on, then run the login cell again.")
+
+
+def check_access(repo):
+    """None when the logged-in token may download files of this gated repo, else the error."""
+    try:
+        from huggingface_hub import auth_check
+    except ImportError:  # old huggingface_hub: the first download will tell
+        return None
+    try:
+        auth_check(repo, repo_type="dataset")
+        return None
+    except Exception as e:
+        return e
+
+
 def main(args):
     from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
@@ -86,15 +109,27 @@ def main(args):
         games.sort(key=lambda gs: rank(gs[0]))
         print(f"order: {len(first)} SoccerNarrate eval games first, then the other caption test games, then the rest")
 
-    sizes = {}
+    sizes, failed = {}, []
     for key in sorted({"challenge" if s == "challenge" else "main" for _, s in games}):
         try:
             got = remote_sizes(api, REPOS[key], branch)
         except Exception as e:  # gated repo without access, missing branch...
-            print(f"cannot list {REPOS[key]}@{branch}: {type(e).__name__}: {e}")
+            print(f"cannot list {REPOS[key]}@{branch}: {type(e).__name__}: {str(e).splitlines()[0][:200]}")
+            failed.append(REPOS[key])
             got = {}
         sizes.update({(key, p): s for p, s in got.items()})
         print(f"{REPOS[key]}@{branch}: {len(got)} videos, {gb(sum(got.values())):.1f} GB")
+    if failed or not sizes:
+        print("\nERROR: no video list from Hugging Face, nothing downloaded." + ACCESS_HELP)
+        return 1
+    # (v8.4) the file list of a gated repo is public: only the download itself needs access, so check it now.
+    # Before, the run listed 1100 videos, failed on the first one and still fetched the (public) labels.
+    for repo in sorted({REPOS["challenge" if s == "challenge" else "main"] for _, s in games}):
+        err = check_access(repo)
+        print(f"access to {repo}: {'OK' if err is None else 'NO'}")
+        if err is not None:
+            print(f"\nERROR: {type(err).__name__}: {str(err).splitlines()[0][:200]}" + ACCESS_HELP)
+            return 1
 
     todo, done, missing = [], [], []
     for g, s in games:
@@ -121,14 +156,19 @@ def main(args):
     if left > free:
         print("WARNING: not enough free space at --out for everything left")
 
-    if args.labels and not args.dry_run:
+    if args.dry_run:
+        return 0
+    code = download(args, todo, branch, hf_hub_download) if todo else 0
+    if args.labels and code != 1:  # (v8.4) after the videos: small, but ~1000 files are slow to write on Drive
+        print("\nlabels: Labels-v2.json / Labels-caption.json ...", flush=True)
         pats = [f"{g}/{n}" for g, _ in games for n in ("Labels-v2.json", "Labels-caption.json")]
         snapshot_download(repo_id=LABELS_REPO, repo_type="dataset", revision="main", local_dir=args.out,
                           allow_patterns=pats)
-        print(f"labels: Labels-v2.json / Labels-caption.json -> {args.out}")
-    if args.dry_run or not todo:
-        return 0
+        print(f"labels -> {args.out}")
+    return code
 
+
+def download(args, todo, branch, hf_hub_download):
     tmp = args.tmp or args.out
     budget, sent, t0 = args.budget_gb * 1e9, 0, time.time()
     for i, (key, rel, size) in enumerate(todo[:args.max_files or None], start=1):
@@ -136,6 +176,7 @@ def main(args):
             print(f"\nbudget {args.budget_gb:g} GB reached ({gb(sent):.1f} GB copied): run again later to continue")
             return 2
         dst = os.path.join(args.out, rel)
+        print(f"[{i}/{len(todo)}] downloading {rel} ({gb(size):.2f} GB) ...", flush=True)
         try:
             path = hf_hub_download(REPOS[key], rel, revision=branch, repo_type="dataset", local_dir=tmp)
             if os.path.getsize(path) != size:
@@ -148,12 +189,15 @@ def main(args):
                 os.replace(dst + ".part", dst)
                 os.remove(path)
         except Exception as e:
-            print(f"\nstopped at {rel}: {type(e).__name__}: {e}")
+            print(f"\nstopped at {rel}: {type(e).__name__}: {str(e).splitlines()[0][:300]}")
+            if "Gated" in type(e).__name__ or "restricted" in str(e) or " 401" in str(e) or " 403" in str(e):
+                print(ACCESS_HELP)
+                return 1
             print("Drive full or daily upload quota (~750 GB) reached, or the network dropped: run again later.")
             return 3
         sent += size
         rate = sent / max(1e-9, time.time() - t0)
-        print(f"[{i}/{len(todo)}] {rel} {gb(size):.2f} GB | {gb(sent):.1f} GB this run, {rate / 1e6:.0f} MB/s", flush=True)
+        print(f"    on Drive: {gb(sent):.1f} GB this run, {rate / 1e6:.0f} MB/s", flush=True)
     print(f"\ndone: {gb(sent):.1f} GB copied to {args.out}")
     return 0
 
