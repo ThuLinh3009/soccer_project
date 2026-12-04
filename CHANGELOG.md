@@ -3,6 +3,27 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.3 (2026-12-04)
+Thêm công cụ tải video SoccerNet **720p** lên Google Drive (cho SoccerNarrate và phần người chấm của bài báo).
+
+- **`features/download_videos.py`:**
+  - Tải từng file từ Hugging Face. Nguồn: `SoccerNet/SoccerNet_raw_HQ` (trận challenge: `SoccerNet_raw_HQ_Challenge`); mỗi chất lượng một nhánh: `videos-224p` / `videos-720p` / `videos-HQ`.
+  - Tải về ổ tạm, chép lên thư mục đích dưới tên `.part`, kiểm đúng kích thước rồi mới đổi tên.
+  - **Chạy lại được:** file đã có đúng kích thước thì bỏ qua.
+  - `--budget_gb 700`: tự dừng trước giới hạn tải lên khoảng 750 GB/ngày của Google Drive.
+  - `--first snarr_eval`: tải 45 trận eval của SoccerNarrate trước, rồi các trận test còn lại của SoccerNet-Caption, rồi phần còn lại.
+  - `--labels`: tải kèm `Labels-v2.json` và `Labels-caption.json`.
+  - `--dry_run`: chỉ in số file, dung lượng, dung lượng trống, số lần chạy cần.
+  - Token Hugging Face lấy từ phiên đăng nhập hoặc `HF_TOKEN`; script không đọc, không in, không ghi token.
+- **`notebooks/colab_download_720p_v8.3.ipynb`:**
+  - Mount Drive → lấy code → đăng nhập Hugging Face bằng Colab Secret `HF_TOKEN` → kiểm tra trước → tải → kiểm tra kết quả trên Drive.
+  - Không cần GPU.
+- **Chạy thử local:**
+  - Nhánh 720p có **550 trận, 1100 file, 1.101,7 GB**: 1000 file (995,3 GB) ở `SoccerNet_raw_HQ` và 100 file (106,4 GB) ở bản Challenge.
+  - Tải thử 1 file (Manchester City 3-0 Chelsea, hiệp 1): 1,04 GB, **1280×720, 25 khung hình/giây, dài 47 phút, có tiếng**.
+  - Chạy lại lần hai: bỏ qua file đã có. Tải kèm được 198 file nhãn của tập test.
+- **Sửa thông tin sai trước đây:** repo `SoccerNet_raw_HQ` **có** bản 720p, nằm ở nhánh `videos-720p`. 60 trận đã tải trước đây lấy từ nhánh `videos-224p`.
+
 ## v8.2 (2026-12-03)
 Thêm **`docs/PAPER_PROPOSAL.md`**: đề xuất bài báo hội thảo "bình luận bóng đá trực tiếp, không nhìn trước tương lai". Không đổi code.
 
