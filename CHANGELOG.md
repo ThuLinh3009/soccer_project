@@ -3,6 +3,23 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.6 (2026-12-04)
+Thêm **bản 2 của đề xuất bài báo**: `docs/PAPER_PROPOSAL_v2.md`. Bản 1 (`docs/PAPER_PROPOSAL.md`) giữ nguyên để đối chiếu. Không sửa code.
+
+- **Luồng YES chuyển sang SoccerNarrate-7B** (NeurIPS 2026):
+  - đọc thẳng video 720p ở 2 khung/giây, nói theo từng giây, không nhìn tương lai;
+  - dùng checkpoint công bố, không train lại;
+  - bỏ phần phân tích số giây tương lai f và chính sách cam kết của bản 1.
+- **Hai cải tiến mới:**
+  - **neo tên cầu thủ vào đội hình trước trận:** đưa đội hình vào phần ngữ cảnh không bị bỏ khỏi KV cache, và kiểm tra tên ngay khi sinh;
+  - **bộ xếp lịch giọng nói theo mức ưu tiên P1–P4:** bàn thắng cắt ngang ngay, bóng ra biên chờ hoặc bỏ; cắt ở ranh giới cụm; câu gọi đọc sẵn cho P1.
+- **Luồng NO:** giữ cách làm cũ. Thêm yêu cầu chạy theo từng giây (không nhìn trước lúc YES sẽ nói), đọc trạng thái trận từ chữ của SoccerNarrate, và adapter metadata SoccerNet.
+- **Đánh giá:**
+  - benchmark chính là 45 trận test của SoccerNarrate-Eval, dùng thước đo của họ;
+  - thêm thước đo tên cầu thủ, độ trễ đến âm thanh, thước đo cho bộ xếp lịch;
+  - luồng NO chấm không cần câu đáp án (3 lớp) và người nghe chấm S1–S4.
+- Đổi tên các notebook sang `_v8.6` (nội dung không đổi).
+
 ## v8.5 (2026-12-04)
 Sửa notebook tải 720p theo kết quả chạy trên Colab của bản v8.3/v8.4.
 
