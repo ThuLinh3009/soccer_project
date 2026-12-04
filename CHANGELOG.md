@@ -3,6 +3,25 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.5 (2026-12-04)
+Sửa notebook tải 720p theo kết quả chạy trên Colab của bản v8.3/v8.4.
+
+- **Dung lượng Drive bị báo sai:**
+  - Colab báo ổ Drive còn trống 230 GB, trong khi Drive thật chỉ đã dùng 203,3 GB trên 2 TB.
+  - Với thư mục nằm trên `/content/drive`, script **không dựa vào con số của Colab nữa**; nếu Drive đầy thật thì Google tự chặn lúc chép.
+  - Muốn khai dung lượng trống thì dùng `--free_gb` (ví dụ `--free_gb 1800`).
+  - Ổ thường (không phải Drive): in trước số file/trận vừa với chỗ trống theo thứ tự tải, và dừng gọn khi hết chỗ (giữ 2 GB).
+- **Repo Challenge cần xin quyền riêng:**
+  - Tài khoản đã được duyệt `SoccerNet_raw_HQ` (500 trận) nhưng chưa có quyền `SoccerNet_raw_HQ_Challenge` (50 trận). Ở v8.4, chỉ vì thiếu quyền repo Challenge mà cả lượt chạy bị dừng.
+  - Nay mặc định chỉ tải `--splits train valid test`: **500 trận, 1000 file, 995,3 GB**. Trận challenge không có nhãn công khai, bài báo không dùng.
+  - Nếu có thêm `challenge` mà thiếu quyền: bỏ qua các trận đó kèm cảnh báo, không dừng cả lượt. Thiếu quyền repo chính thì vẫn dừng.
+- **`huggingface_hub` mới trên Colab không dùng `hf_transfer` nữa** (cảnh báo `HF_HUB_ENABLE_HF_TRANSFER is deprecated`): notebook bỏ `hf_transfer`, bật `HF_XET_HIGH_PERFORMANCE=1`.
+- **Cell đăng nhập** chỉ kiểm tra quyền repo Challenge khi `SPLITS` có `"challenge"`.
+- **Chạy thử local:**
+  - Mặc định: quyền `SoccerNet_raw_HQ` OK, 500 trận / 1000 file / 995,3 GB.
+  - `--splits test challenge`: bỏ qua challenge kèm cảnh báo, còn 100 trận test (203,8 GB).
+  - `--free_gb 1800`: in đúng dung lượng khai báo.
+
 ## v8.4 (2026-12-04)
 Sửa lỗi notebook tải 720p **chỉ tải về file nhãn JSON, không có video**.
 
