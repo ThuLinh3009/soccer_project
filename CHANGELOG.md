@@ -3,6 +3,20 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.13 (2026-12-05)
+Notebook `colab_sn_test45_v8.13.ipynb`: thấy log ngay trong lúc chạy, và số giờ còn lại ở bản test không còn gây hiểu nhầm.
+
+- **Cell 6:**
+  - Bỏ `| tail -n 60`. `tail` giữ toàn bộ output tới khi script chạy xong, nên trước đây cell trông như đứng yên suốt 15–25 phút của bản test.
+  - Output giờ chảy liên tục qua `grep --line-buffered`.
+  - MODE test: mỗi giây một dòng lời bình. MODE full (`--quiet`): một dòng mỗi hiệp.
+- **`paper/baseline_yes/status.py`:**
+  - thêm `--max_jobs`, giống tùy chọn của script họ, chọn các hiệp theo đúng thứ tự họ chạy. Cell 6 và 7 truyền `--max_jobs 2` ở MODE test;
+  - trước đây bản test báo "not started 90 halves … 7.5 h left", là con số của cả 90 hiệp chứ không phải 2 hiệp đang chạy;
+  - đổi chữ thành "h of video left" (giờ video còn lại, không phải giờ chạy).
+- Chạy thử local: `--max_jobs 2` đếm đúng 2 hiệp, không có tùy chọn này thì đếm 4 hiệp.
+- Đổi tên các notebook sang `_v8.13`.
+
 ## v8.12 (2026-12-05)
 Sửa lỗi cell 3 trên Colab (L4): `ModuleNotFoundError: No module named 'torch'` ở bước 3 của `colab_setup.sh`.
 

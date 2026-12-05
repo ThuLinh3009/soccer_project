@@ -24,16 +24,19 @@ from yes_flow.run_yes import video_seconds  # noqa: E402
 from yes_flow.vtt import read_vtt  # noqa: E402
 
 
-def jobs(split, video_root):
-    for g in G.read_list(os.path.join(split, "games.txt")):
-        for half, path in G.halves_on_disk(video_root, g, "720p"):
-            yield g, half, path
+def jobs(split, video_root, max_jobs=0):
+    """The halves baseline_infer.py runs, in its order (sorted by <league>_<season>/<match>, then half); with
+    max_jobs > 0 only the first ones, as its --max_jobs."""
+    out = [(g, half, path) for g in G.read_list(os.path.join(split, "games.txt"))
+           for half, path in G.halves_on_disk(video_root, g, "720p")]
+    out.sort(key=lambda j: (G.league_season_dir(j[0]), j[1]))
+    return out[:max_jobs] if max_jobs > 0 else out
 
 
 def main(a):
     cap = a.duration if a.duration > 0 else 6000.0
     done, unfinished, todo, infer, video_done, video_left = [], [], [], [], 0.0, 0.0
-    for g, half, path in jobs(a.split, a.video_root):
+    for g, half, path in jobs(a.split, a.video_root, a.max_jobs):
         vtt = os.path.join(a.output_root, G.league_season_dir(g), f"{half}_720p.vtt")
         vs = video_seconds(path) or cap
         expected = min(cap, vs)
@@ -51,7 +54,7 @@ def main(a):
             unfinished.append((g, half, vtt, covered, expected))
             video_left += expected
     print(f"finished {len(done)} | unfinished {len(unfinished)} | not started {len(todo)} halves "
-          f"({video_done / 3600:.1f} h of video done, {video_left / 3600:.1f} h left)")
+          f"({video_done / 3600:.1f} h of video done, {video_left / 3600:.1f} h of video left)")
     if infer:
         p50 = statistics.median(infer)
         p95 = sorted(infer)[int(0.95 * (len(infer) - 1))]
@@ -74,6 +77,7 @@ if __name__ == "__main__":
     p.add_argument("--video_root", required=True)
     p.add_argument("--output_root", required=True, help="--output_root of baseline_infer.py")
     p.add_argument("--duration", type=float, default=0, help="the --duration given to baseline_infer.py (0 = 6000)")
+    p.add_argument("--max_jobs", type=int, default=0, help="the --max_jobs given to baseline_infer.py (0 = all)")
     p.add_argument("--procs", type=int, default=1, help="processes running, for the time left")
     p.add_argument("--clean", action="store_true", help="move unfinished .vtt away (only when the run is stopped)")
     main(p.parse_args())
