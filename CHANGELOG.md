@@ -3,6 +3,15 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.15 (2026-12-05)
+Sửa lỗi lần chạy đầu tiên trên Modal: hàm `download` lỗi ngay khi khởi động (`IndexError: 2` ở `modal_app.py` dòng 38), và Modal khởi động lại liên tục.
+
+- **Nguyên nhân:** trên máy Modal, file nằm ở `/root/modal_app.py`, nên `Path(__file__).parents[2]` (dùng để tìm thư mục repo khi chạy trên máy bạn) không tồn tại.
+- **Sửa:** `REPO = parents[2]` chỉ khi `modal.is_local()`; trên máy Modal dùng `/opt/mycode`, nơi code đã được đưa lên.
+- Môi trường (torch, flash-attn, SoccerNarrate) đã dựng thành công ở lần chạy lỗi: lỗi xảy ra sau bước đó.
+- **Kiểm tra local:** file import được trên máy này, và import được khi giả lập máy Modal (file ở thư mục một cấp, `is_local() = False`).
+- Đã dừng app bị lỗi (`modal app stop`). Đổi tên các notebook sang `_v8.15`.
+
 ## v8.14 (2026-12-05)
 Chạy SoccerNarrate-7B gốc trên 45 trận test bằng **Modal**: GPU thuê theo giây, không bị ngắt, chạy song song được. Lý do: Colab không kết nối được A100.
 

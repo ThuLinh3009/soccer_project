@@ -35,7 +35,9 @@ from pathlib import Path
 import modal
 
 GPU = os.environ.get("SN_GPU", "H100")
-REPO = Path(__file__).resolve().parents[2]  # this repository (only yes_flow/ and paper/ are uploaded)
+# this repository (only yes_flow/ and paper/ are uploaded). (v8.15) Only on your computer: in the container this file
+# is /root/modal_app.py (no parents[2]; v8.14 crashed there with IndexError), and the code is already in /opt/mycode.
+REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/opt/mycode")
 SN = "/opt/SoccerNarrate"
 SN_COMMIT = "8bba5f3"
 WEIGHTS = "/data/weights/SoccerNarrate-7B"
