@@ -3,6 +3,21 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.12 (2026-12-05)
+Sửa lỗi cell 3 trên Colab (L4): `ModuleNotFoundError: No module named 'torch'` ở bước 3 của `colab_setup.sh`.
+
+- **Nguyên nhân:**
+  - Colab đặt sẵn biến môi trường `UV_SYSTEM_PYTHON`.
+  - Khi đó `uv pip install` cài torch, transformers và các gói khác **vào Python của Colab**, không vào môi trường riêng `/content/sn-venv`, dù đã `source activate`.
+  - Đã tái hiện trong Docker: có `UV_SYSTEM_PYTHON=1` thì gói không vào venv; thêm `--python <venv>` thì vào đúng.
+- **Sửa:**
+  - `scripts/colab_setup.sh`: mọi lệnh `uv pip install` ghi rõ `--python /content/sn-venv/bin/python`; bỏ các biến `UV_SYSTEM_PYTHON` / `UV_PYTHON`.
+  - Gọi Python của venv bằng đường dẫn đầy đủ.
+  - Thêm 2 dòng kiểm tra: `venv OK: torch … | transformers …` sau bước 2, và `flash-attn 2.8.3` sau bước 3.
+  - `scripts/vm_setup.sh`: sửa tương tự.
+- **Chạy thử local:** Docker giả lập Colab (`UV_SYSTEM_PYTHON=1`, Python hệ thống 3.12): bước 0–2 cài đúng vào venv Python 3.11 (torch 2.7.1, transformers 4.57.1); Python hệ thống không có torch.
+- Notebook `colab_sn_test45_v8.12.ipynb`: ghi rõ L4 chạy được bản test, bản full nên dùng A100. Đổi tên các notebook sang `_v8.12`.
+
 ## v8.11 (2026-12-05)
 Notebook mới **`notebooks/colab_sn_test45_v8.11.ipynb`**: chạy SoccerNarrate-7B gốc trên 45 video test, làm **đúng theo README của repo gốc**. Thay cho `colab_paper_baseline_v8.10.ipynb` (đã xóa).
 

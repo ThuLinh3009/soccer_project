@@ -29,19 +29,20 @@ git -C "$SN_REPO" log --oneline -1
 echo "== 3. Python 3.11 environment $VENV"
 [ -x "$VENV/bin/python" ] || uv venv "$VENV" --python 3.11 --seed
 source "$VENV/bin/activate"
+unset UV_SYSTEM_PYTHON UV_PYTHON || true  # (v8.12) uv must install into this venv, never the system Python
 # torch 2.7.1 built for CUDA 12.8: the first build with Blackwell kernels (B200 / B300). Their env uses the CUDA 12.6
 # build, which has no kernels for this GPU.
-uv pip install -q torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128
+uv pip install -q --python "$VENV/bin/python" torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128
 # transformers 4.57.1: the version that wrote the checkpoint (their pins 4.51.3 / 4.52.4 cannot import their code,
 # see yes_flow/sn_compat.py); av unpinned (14.4.0 has no wheel for Python 3.11 here)
-uv pip install -q "transformers==4.57.1" "accelerate==1.8.1" "qwen_vl_utils==0.0.11" "decord==0.6.0" av \
+uv pip install -q --python "$VENV/bin/python" "transformers==4.57.1" "accelerate==1.8.1" "qwen_vl_utils==0.0.11" "decord==0.6.0" av \
   "numpy==2.2.6" "liger_kernel==0.6.1" ffmpeg-python opencv-python-headless pillow sentencepiece timm einops \
   huggingface_hub hf_transfer safetensors tqdm psutil ninja packaging
-uv pip install -q -e "$SN_REPO/streaming-vlm/streaming_vlm/livecc_utils"
+uv pip install -q --python "$VENV/bin/python" -e "$SN_REPO/streaming-vlm/streaming_vlm/livecc_utils"
 
 echo "== 4. flash-attn"
 if ! python -c "import flash_attn" 2>/dev/null; then
-  uv pip install -q --no-build-isolation "flash-attn==2.8.3" || true
+  uv pip install -q --python "$VENV/bin/python" --no-build-isolation "flash-attn==2.8.3" || true
 fi
 if ! python - <<'PY'
 import torch
@@ -51,7 +52,7 @@ flash_attn_func(q, q, q, causal=True); torch.cuda.synchronize(); print("flash-at
 PY
 then
   echo "flash-attn wheel does not run on this GPU: building it for Blackwell (sm_100, 30-60 min, needs nvcc >= 12.8)"
-  uv pip uninstall -q flash-attn || true
+  uv pip uninstall -q --python "$VENV/bin/python" flash-attn || true
   FLASH_ATTENTION_FORCE_BUILD=TRUE FLASH_ATTN_CUDA_ARCHS="100" MAX_JOBS=${MAX_JOBS:-12} \
     pip install --no-build-isolation --no-cache-dir "flash-attn==2.8.3"
 fi
