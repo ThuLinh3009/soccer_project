@@ -23,8 +23,15 @@ OUT="$BASE/SoccerNarrate-7B"          # the model folder name: SoccerNarrate-Eva
 SPLIT="$BASE/split"
 mkdir -p "$BASE/logs" "$OUT"
 
+LAUNCHER=${LAUNCHER:-tmux}   # tmux (VM) | nohup (Colab: background processes of the session, PIDs in $BASE/pids.txt)
 if tmux ls 2>/dev/null | grep -q "^snb_${RUN}_"; then
   echo "run '$RUN' is still going (tmux ls): stop it first (tmux kill-session -t snb_${RUN}_0 ...) or just watch it"
+  exit 1
+fi
+ALIVE=0
+for p in $(cat "$BASE/pids.txt" 2>/dev/null); do kill -0 "$p" 2>/dev/null && ALIVE=1; done
+if [ "$ALIVE" = 1 ]; then
+  echo "run '$RUN' is still going (PIDs in $BASE/pids.txt): stop it first (kill \$(cat $BASE/pids.txt)) or just watch it"
   exit 1
 fi
 python paper/baseline_yes/prepare_split.py --games "$GAMES" --subset "$SUBSET" --video_root "$DATA" --out "$SPLIT"
@@ -32,18 +39,26 @@ STATUS="python paper/baseline_yes/status.py --split '$SPLIT' --video_root '$DATA
 eval "$STATUS --clean"
 echo "$STATUS" > "$BASE/status_command.txt"
 
+rm -f "$BASE/pids.txt"
 for k in $(seq 0 $((PROCS - 1))); do
-  tmux new-session -d -s "snb_${RUN}_${k}" "cd '$SN_REPO'; source '$VENV/bin/activate'; \
-export PYTHONBREAKPOINT=0 HF_HOME='$HF_HOME' HF_HUB_OFFLINE=1; \
+  CMD="cd '$SN_REPO'; source '$VENV/bin/activate'; export PYTHONBREAKPOINT=0 HF_HOME='$HF_HOME' HF_HUB_OFFLINE=1; \
 python streaming-vlm/streaming_vlm/inference/baseline_infer.py --model_path '$MODEL' --annos_root '$SPLIT' \
---video_root '$DATA' --output_root '$OUT' --duration $DURATION --num_shards $PROCS --shard_id $k --quiet \
-2>&1 | tee -a '$BASE/logs/shard${k}.log'; echo 'finished (Enter to close)'; read"
-  echo "started snb_${RUN}_${k}"
-  sleep 20  # stagger the model loads
+--video_root '$DATA' --output_root '$OUT' --duration $DURATION --num_shards $PROCS --shard_id $k --quiet"
+  if [ "$LAUNCHER" = "nohup" ]; then
+    nohup bash -c "$CMD" >> "$BASE/logs/shard${k}.log" 2>&1 &
+    echo $! >> "$BASE/pids.txt"
+    echo "started shard $k (PID $!), log $BASE/logs/shard${k}.log"
+  else
+    tmux new-session -d -s "snb_${RUN}_${k}" "$CMD 2>&1 | tee -a '$BASE/logs/shard${k}.log'; echo 'finished (Enter to close)'; read"
+    echo "started snb_${RUN}_${k}"
+  fi
+  if [ "$k" -lt $((PROCS - 1)) ]; then sleep 20; fi  # stagger the model loads
 done
-tmux has-session -t "snb_${RUN}_sync" 2>/dev/null || tmux new-session -d -s "snb_${RUN}_sync" \
-  "while true; do rclone copy '$OUT' '$REMOTE/paper_runs/$RUN/SoccerNarrate-7B' --min-age 5m >/dev/null 2>&1; \
+if [ "$LAUNCHER" = "tmux" ] && command -v rclone >/dev/null; then
+  tmux has-session -t "snb_${RUN}_sync" 2>/dev/null || tmux new-session -d -s "snb_${RUN}_sync" \
+    "while true; do rclone copy '$OUT' '$REMOTE/paper_runs/$RUN/SoccerNarrate-7B' --min-age 5m >/dev/null 2>&1; \
 rclone copy '$BASE/logs' '$REMOTE/paper_runs/$RUN/logs' >/dev/null 2>&1; sleep 600; done"
-tmux ls
+  tmux ls
+fi
 echo "progress:  $(cat "$BASE/status_command.txt")"
 echo "when all halves are finished:  bash paper/baseline_yes/run_eval.sh $RUN"

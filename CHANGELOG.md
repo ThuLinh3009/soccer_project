@@ -3,6 +3,28 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.9 (2026-12-05)
+Chạy **paper baseline (SoccerNarrate-7B gốc, chỉ luồng YES)** trên **Colab A100**.
+
+- **`notebooks/colab_paper_baseline_v8.9.ipynb` (mới), 8 cell:**
+  - `RUN = "test"` (2 trận, mỗi hiệp 5 phút) rồi `"full"` (45 trận);
+  - cài môi trường, chép video và nhãn từ Drive về ổ Colab, chạy nền script `baseline_infer.py` của họ;
+  - theo dõi; chờ đến khi xong;
+  - chấm (SoccerNarrate-Eval nếu có Secrets `QWEN_*`).
+  - Kết quả ghi thẳng lên Drive (`soccer_project/work/paper_runs/<RUN>/`); khi mất kết nối, chạy lại cell 1 → 6.
+- **`scripts/colab_setup.sh` (mới):** môi trường giống `env_infer.sh` của họ, trong một venv Python 3.11 riêng (uv), không đụng vào Python và torch của Colab.
+  - Gồm: torch 2.7.1 (bản CUDA 12.6, hợp với A100), transformers 4.51.3, qwen_vl_utils 0.0.11, decord 0.6.0, livecc_utils.
+  - flash-attn 2.8.3 cài từ bản dựng sẵn (cu12, torch2.7, cp311); không phải build.
+  - Tải model, rồi chạy `check_env`.
+- **`paper/baseline_yes/run_baseline.sh`:**
+  - thêm `LAUNCHER=nohup` cho Colab: chạy nền, ghi PID vào `pids.txt`, không cho chạy trùng khi lần trước chưa xong;
+  - chỉ bật vòng đồng bộ rclone khi dùng tmux (VM).
+- `paper/README.md`: thêm mục Colab A100 (bảng cell và cách kiểm tra).
+- **Chạy thử local** (`LAUNCHER=nohup`, thay script của họ bằng một script giả):
+  - 2 tiến trình nhận đúng tham số (`--annos_root`, `--duration 300`, `--num_shards 2 --shard_id k`, `--quiet`), kể cả đường dẫn có dấu cách;
+  - lần chạy thứ hai trong lúc lần đầu chưa xong bị chặn đúng.
+- Đổi tên các notebook khác sang `_v8.9` (nội dung không đổi).
+
 ## v8.8 (2026-12-05)
 Thêm thư mục **`paper/`** (code và kết quả cho bài báo) với thí nghiệm đầu tiên **`paper/baseline_yes/`**: chỉ chạy luồng YES, **đúng như repo SoccerNarrate công bố** (mốc R0). Hướng dẫn: `paper/README.md`.
 

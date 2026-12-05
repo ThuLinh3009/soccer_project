@@ -27,7 +27,27 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Điều kiện trước
+### Chạy trên Colab A100 (v8.9)
+
+Notebook: `notebooks/colab_paper_baseline_v8.9.ipynb`, chọn runtime **A100 GPU**.
+- Notebook dùng video và nhãn có sẵn trên Drive (`soccer_project/SoccerNet`) và ghi kết quả thẳng lên Drive (`soccer_project/work/paper_runs/<RUN>/`).
+- Không cần rclone hay tmux: các tiến trình chạy nền trong phiên Colab.
+
+| Cell | Làm gì | Kiểm tra |
+|---|---|---|
+| 1 | `RUN = "test"` (2 trận, mỗi hiệp 5 phút) hoặc `"full"` (45 trận) | |
+| 2 | mount Drive, lấy code, xem GPU | in `## v8.9` và `A100`, rồi số tiến trình (40 GB: 1, 80 GB: 3) |
+| 3 | cài môi trường riêng (Python 3.11, torch 2.7.1, transformers 4.51.3, flash-attn 2.8.3) + tải model 16,6 GB, khoảng 5–8 phút | dòng cuối `ALL OK` |
+| 4 | chép video + nhãn của các trận đã chọn về ổ Colab | không có dòng `THIẾU` |
+| 5 | (tùy chọn) đọc thử video + nạp model | `OK 4`, `OK 6` |
+| 6 | chạy nền script `baseline_infer.py` của họ | `started shard 0 (PID ...)` |
+| 7 | theo dõi; chờ đến khi xong, in tiến độ mỗi 10 phút | cuối cùng `finished 4 \| unfinished 0` (bản test) và `XONG` |
+| 8 | tóm tắt, chấm nhanh, SoccerNarrate-Eval (nếu có Secrets `QWEN_API_URL`, `QWEN_API_KEY`, `QWEN_MODEL`) | in `summary.md` |
+
+- **Colab mất kết nối:** chạy lại cell 1 → 6. Phải cài lại môi trường (cell 3) và chép lại video (cell 4), vì ổ Colab bị xóa khi đổi phiên. Kết quả nằm trên Drive nên các hiệp đã xong được bỏ qua; hiệp dở được chạy lại từ đầu.
+- **Thời gian (ước tính, sẽ đo ở bản test):** A100 khoảng 0,45–0,6 s mỗi bước, tức khoảng 30–40 giờ cho 45 trận với 1 tiến trình. Bản 80 GB chạy 3 tiến trình nhanh hơn khoảng 1,5–2 lần. Một phiên Colab có giới hạn thời gian, nên bản `full` thường phải chạy qua nhiều phiên; chạy lại cell 1 → 6 mỗi phiên.
+
+### Điều kiện trước (VM)
 Đã làm Bước 1–3 của `docs/RUN_VM_v8.7.md`:
 1. clone code;
 2. `bash scripts/vm_setup.sh` in ra `ALL OK`;
