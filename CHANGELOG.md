@@ -3,6 +3,54 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.7 (2026-12-05)
+Code chạy **luồng YES (SoccerNarrate-7B) + C1 + luồng NO + bộ xếp lịch streaming** trên VM GPU (B300), kèm phần chấm điểm. Hướng dẫn từng bước: `docs/RUN_VM_v8.7.md`.
+
+- **`yes_flow/` (mới):**
+  - `games.py`: danh sách trận lấy từ file dữ liệu của SoccerNarrate:
+    - `lists/snarr_eval_45.txt`: 45 trận, 90 hiệp;
+    - `lists/snarr_train.txt`: 392 trận, 782 hiệp; 2 trận chỉ có 1 hiệp;
+    - chọn tập con cố định bằng seed, xen kẽ các giải.
+  - `roster.py` (C1): đội hình trước trận từ `Labels-caption.json` thành đoạn chữ cho `--previous_text`.
+    - Chỉ đọc qua danh sách trường cho phép. **Không đọc** `facts` (bàn thắng, thẻ, phút thay người), `annotations`, `score`, `attendance`.
+    - Danh sách dự bị sắp theo số áo, để thứ tự trong file không lộ ai vào sân trước.
+    - Kiểm tra lộ thông tin: không có phút, bàn thắng, thẻ, thay người, tỷ số.
+    - 3 kiểu viết: `spoken`, `spoken_num`, `list`. Khoảng 200–320 token, nằm trong 512 token sink.
+  - `run_yes.py`: runner nạp model một lần, ghi một file .vtt cho mỗi hiệp.
+    - Cấu hình giống `baseline_infer.py` của họ: cùng câu lệnh cho từng hiệp (seed 42), temperature 0,9, `FPS_MAX_FRAMES=64`, cửa sổ 16 s, sink 512 + sliding 512.
+    - Seed lấy mẫu cố định cho từng hiệp, giống nhau ở R0 và C1 để so ghép cặp.
+    - **Chạy tiếp được sau khi dừng:** ghi vào `_work/` trước; kiểm tra file phủ đủ cả hiệp (code của họ dừng lặng lẽ khi đọc khung lỗi); đổi tên nguyên khối sang tên chính thức; ghi `manifest_shard<k>.jsonl`. Khi dừng giữa chừng, chỉ mất hiệp đang chạy.
+    - Lưu ý: `baseline_infer.py` gốc bỏ qua mọi hiệp đã có .vtt, kể cả file chạy dở.
+    - Chia shard (nhiều tiến trình trên một GPU); tự đồng bộ lên Drive sau mỗi hiệp (`--sync`); `--backend fake` để test runner không cần GPU.
+  - `vtt.py`: đọc và ghi .vtt của SoccerNarrate.
+  - `yes_events.py`: chữ YES thành sự kiện và mức ưu tiên P1–P5, **chỉ dùng chữ tới giây t**. Có bảng ánh xạ 17 lớp Labels-v2.
+  - `names.py`: dò tên trong chữ YES và khớp với đội hình theo phát âm + chính tả (cùng cách làm của SoccerNarrate: ngưỡng điểm và độ chênh); kiểm tên sau khi sinh.
+    - Bỏ các từ thông dụng (`lists/common_words.txt`: từ viết thường trong lời bình train của họ) và tên đội (`lists/team_names.txt`).
+  - `evaluate.py`: chấm tên cầu thủ và chấm sự kiện.
+    - Tên, cho R0 / C1, trước / sau khi kiểm tên: % tên trong đội hình, % tên ngoài trận, % đang trên sân, nêu tên người ghi bàn, nêu tên người nhận thẻ.
+    - Hàng **human**: chấm lời bình luận viên thật (ASR của SoccerNarrate) làm mức tham chiếu.
+    - Sự kiện so với Labels-v2: recall, precision, độ trễ.
+  - `check_env.py`: kiểm tra GPU, bf16, flash-attn, decord, import code SoccerNarrate, nạp model.
+- **`crawler/soccernet_adapter.py` (mới):** `Labels-caption.json` thành thư mục metadata cho luồng NO (cùng dạng CSV với crawler FIFA), kèm `half_lengths.txt`. `goals.csv` / `events.csv` chỉ dùng cho bước kiểm tra lộ thông tin.
+- **`commentary/no_flow_v2.py`:**
+  - thêm `--no_events`: tạo kho câu NO chỉ từ dữ liệu trước trận, không có sự kiện; đặt thời điểm nói là việc của bộ xếp lịch;
+  - thêm `--half_lengths`.
+- **`voice/live_scheduler.py` (mới):** bộ xếp lịch mô phỏng streaming theo từng 0,1 s, **không nhìn trước**.
+  - So 3 chính sách: `none`, `all`, `priority`.
+  - Chính sách `priority`: P1 cắt ngay ở ranh giới cụm (trong 1 s, giảm âm 100 ms), phát câu gọi đọc sẵn, rồi NO im 20 s; P2 cắt câu FILL, câu bắt buộc thì chờ 2 s; P3 / P4 / P5 không cắt và hết hạn sau 6 / 3 / 4 s.
+  - Thước đo: thời gian chờ theo mức, NO còn nói sau P1, % câu NO bị cắt, % từ bị mất, % câu bắt buộc được nói, tỷ lệ thời gian có lời, khoảng lặng dài nhất.
+- **`scripts/` (mới):** `vm_env.sh`, `vm_setup.sh`, `vm_fetch_data.sh`, `vm_run_yes.sh`, `vm_run_rest.sh`.
+  - `vm_setup.sh`: cài torch 2.7.1 bản CUDA 12.8 (có kernel Blackwell); tự build flash-attn cho sm_100 nếu bản dựng sẵn không chạy.
+  - `vm_fetch_data.sh`: chép dữ liệu từ Drive bằng rclone (chép về ổ, không mount).
+  - `vm_run_yes.sh`: chạy YES trong tmux, nhiều shard.
+- **Chạy thử local** (model giả, video 224p, 3 trận có Labels-caption):
+  - chạy → giả lập crash → chạy lại: chạy tiếp đúng 4 hiệp còn lại;
+  - đội hình của 10 trận local đều qua bước kiểm tra lộ thông tin;
+  - luồng NO trên trận SoccerNet: 124 câu (9 câu bắt buộc), kiểm tra lộ thông tin = 0;
+  - bộ xếp lịch chạy đủ 3 chính sách;
+  - phần chấm điểm chạy được. Hàng human của Man City 3-0 Chelsea: 90,8% tên trong đội hình, 96,9% là cầu thủ đang trên sân.
+- Đổi tên các notebook sang `_v8.7` (nội dung không đổi).
+
 ## v8.6 (2026-12-04)
 Thêm **bản 2 của đề xuất bài báo**: `docs/PAPER_PROPOSAL_v2.md`. Bản 1 (`docs/PAPER_PROPOSAL.md`) giữ nguyên để đối chiếu. Không sửa code.
 

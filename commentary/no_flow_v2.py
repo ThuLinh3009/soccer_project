@@ -259,11 +259,14 @@ def main(args):
     game = os.path.basename(os.path.normpath(meta))
     if args.yes_events:
         events, source = events_from_yes(args.yes_events), "yes"
+    elif args.no_events:  # (v8.7) pool for the live scheduler: lines from the pre-kickoff data only, no events
+        events, source = [], "none"
     elif args.live:  # (v8.0) a perfect yes flow simulated from the FIFA events: type only, no name / team / score
         events, source = events_from_fifa_live(load_fifa_events(meta)), "fifa_live"
     else:
         events, source = events_from_fifa(load_fifa_events(meta)), "fifa"
-    half_lens = half_lengths(args.video_dir, events)
+    half_lens = ([int(float(x)) for x in args.half_lengths.split(",")] if args.half_lengths
+                 else half_lengths(args.video_dir, events))
     reactions = yes_reactions(events) if args.live else []
     if args.live:
         print(f"LIVE mode: data known before kick-off only; {len(reactions)} goal / penalty / card moments seen by "
@@ -279,7 +282,8 @@ def main(args):
     if args.continuous:
         fills = fill_continuous(ctx, lines, yes, muted, half_lens, pause=args.fill_pause, min_fill=args.fill_min,
                                 seed=args.seed, reuse_after=args.fill_reuse, target=args.fill_target,
-                                max_silence=args.max_silence, stats=source != "yes" or args.stats_from_yes)
+                                max_silence=args.max_silence,
+                                stats=source not in ("yes", "none") or args.stats_from_yes)
         n_fill = len(fills)
         lines = sorted(lines + fills, key=lambda l: (l.half, l.second))
     slots = time_slots([(h, s) for h, s, _ in yes if (h, s) not in muted] + [(l.half, l.second) for l in lines],
@@ -419,9 +423,14 @@ if __name__ == "__main__":
     p = ArgumentParser(description="No flow v2: commentary script 2.0 + Gemini")
     p.add_argument("--metadata", required=True, help="crawler/fifa_crawl.py output folder of the match")
     p.add_argument("--video_dir", default=None, help="folder with 1_224p.mp4 / 2_224p.mp4 (half lengths)")
+    p.add_argument("--half_lengths", default=None, help="(v8.7) seconds of the two halves, e.g. 2760,2880 "
+                                                       "(instead of reading the videos)")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--yes_events", help="results_dense_captioning.json of the yes flow (deltalab/infer_match.py)")
     src.add_argument("--events_from_fifa", action="store_true", help="stand-in: FIFA events.csv as the events")
+    src.add_argument("--no_events", action="store_true",
+                     help="(v8.7) no events at all: the line pool for voice/live_scheduler.py, which places the lines "
+                          "second by second while the yes flow speaks (streaming, no look-ahead)")
     p.add_argument("--llm", choices=["gemini", "openai", "template"], default="gemini",
                    help="gemini | openai (v5.9: OpenAI chat model, key in OPENAI_API_KEY) | template (no LLM)")
     p.add_argument("--openai_model", default="gpt-4o-mini", help="--llm openai: chat model that writes the lines")

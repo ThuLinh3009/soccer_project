@@ -1,0 +1,120 @@
+# team names of the SoccerNarrate games (from the SoccerNet folder names)
+1. FSV Mainz 05
+AC Milan
+AS Roma
+Ajax
+Alaves
+Almeria
+Anderlecht
+Angers
+Arsenal
+Aston Villa
+Atalanta
+Ath Bilbao
+Atl. Madrid
+B. Monchengladbach
+BATE
+Barcelona
+Basel
+Bayer Leverkusen
+Bayern Munich
+Benfica
+Besiktas
+Betis
+Bologna
+Bordeaux
+Bournemouth
+Burnley
+CSKA Moscow
+Cagliari
+Celta Vigo
+Chelsea
+Chievo
+Cordoba
+Crotone
+Crystal Palace
+D. Zagreb
+Darmstadt
+Dep. La Coruna
+Dortmund
+Dyn. Kiev
+Eibar
+Eintracht Frankfurt
+Elche
+Empoli
+Espanyol
+Everton
+FC Astana
+FC Augsburg
+FC Koln
+FC Porto
+Fiorentina
+Frosinone
+Galatasaray
+Genoa
+Gent
+Getafe
+Gijon
+Granada CF
+Hamburger SV
+Hertha Berlin
+Hoffenheim
+Hull City
+Ingolstadt
+Inter
+Juventus
+Las Palmas
+Lazio
+Leganes
+Leicester
+Liverpool
+Lorient
+Ludogorets
+Lyon
+Maccabi Tel Aviv
+Malaga
+Malmo FF
+Manchester City
+Manchester United
+Marseille
+Middlesbrough
+Monaco
+Nantes
+Napoli
+Newcastle Utd
+Nice
+Norwich
+Olympiakos Piraeus
+Osasuna
+PSV
+Paderborn
+Palermo
+Paris SG
+Pescara
+RB Leipzig
+Real Madrid
+Real Sociedad
+SC Freiburg
+SV Werder Bremen
+Sampdoria
+Sassuolo
+Schalke
+Sevilla
+Shakhtar Donetsk
+Southampton
+St Etienne
+Stoke City
+Sunderland
+Swansea
+Torino
+Tottenham
+Udinese
+Valencia
+Verona
+VfB Stuttgart
+Villarreal
+Watford
+West Brom
+West Ham
+Wolfsburg
+Zenit Petersburg
