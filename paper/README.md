@@ -28,7 +28,7 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Chạy trên Colab A100 (v8.15): `notebooks/colab_sn_test45_v8.15.ipynb`
+### Chạy trên Colab A100 (v8.16): `notebooks/colab_sn_test45_v8.16.ipynb`
 
 Notebook làm đúng theo README của repo gốc:
 1. clone `SoccerNarrate`;
@@ -42,7 +42,7 @@ Video đọc **thẳng từ Drive mount**, không chép. Kết quả ghi lên Dr
 | Cell | Làm gì | Kiểm tra |
 |---|---|---|
 | 1 | `MODE = "test"` (2 hiệp đầu, mỗi hiệp 5 phút, dùng `--max_jobs 2 --duration 300` có sẵn trong script của họ) hoặc `"full"` (90 hiệp) | |
-| 2 | mount Drive, clone repo gốc (commit 8bba5f3) + repo này | in `## v8.15`, tên GPU A100 |
+| 2 | mount Drive, clone repo gốc (commit 8bba5f3) + repo này | in `## v8.16`, tên GPU A100 |
 | 3 | môi trường suy luận (Python 3.11, torch 2.7.1, transformers 4.57.1, flash-attn 2.8.3) | dòng cuối `ALL OK` |
 | 4 | tải weight từ Hugging Face vào `/content/SoccerNarrate-7B` | thấy 4 file `model-0000x-of-00004.safetensors` |
 | 5 | tạo `--annos_root` của tập test 45 trận (xem bên dưới) | `45` |
@@ -79,7 +79,7 @@ Cùng cách chạy như notebook Colab: weight từ Hugging Face, script `baseli
   - `modal run --detach paper/baseline_yes/modal_app.py --mode full --shards 10`: 45 trận trên 10 GPU.
   - `--action status`: xem tiến độ.
   - `--action eval`: tóm tắt + SoccerNarrate-Eval. Bước chấm chỉ chạy khi đặt `SN_JUDGE=1` và đã tạo secret `qwen-judge`.
-  - `modal volume get sn-data work/<mode> ./modal_results/<mode>`: tải kết quả về máy.
+  - `mkdir modal_dl; cd modal_dl; modal volume get sn-data work/<mode> .`: tải kết quả về máy (trên Windows phải tải vào `.` của một thư mục có sẵn).
 - **GPU:** mặc định H100. Đổi bằng biến môi trường `SN_GPU`, ví dụ `A100-80GB` hoặc `L4`.
 
 ### Điều kiện trước (VM)

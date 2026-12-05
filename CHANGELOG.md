@@ -3,6 +3,22 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.16 (2026-12-05)
+Chạy được **bản thử trên Modal (H100)** và **giám khảo SoccerNarrate-Eval** (Qwen3-235B-A22B-Instruct-2507 qua OpenRouter).
+
+- **Sửa lỗi `evaluate`:**
+  - Lỗi: `Function has 2 dependencies but container got 3 object ids`.
+  - Nguyên nhân: secret `qwen-judge` chỉ được gắn khi trên máy bạn có `SN_JUDGE=1`; trên máy Modal không có biến này nên hai bên thấy số đối tượng khác nhau.
+  - Sửa: luôn gắn đúng 1 secret. Có `SN_JUDGE=1` thì dùng secret thật `qwen-judge`, không thì dùng secret rỗng (`modal.Secret.from_dict({})`).
+- **Tải kết quả về máy trên Windows:** `modal volume get … ./modal_results/test` bị lỗi quyền ghi. Cách đúng là `mkdir modal_dl; cd modal_dl; modal volume get sn-data work/test .`. Đã sửa hướng dẫn trong `modal_app.py` và `paper/README.md`.
+- **Kết quả bản thử trên Modal** (1 trận, 2 hiệp × 5 phút, H100):
+  - `done: completed=2`; thời gian mỗi bước **p50 0,52 s**, p95 0,72 s;
+  - 6 phút cho 2 hiệp;
+  - giám khảo chấm 525 lượt trong 28 s.
+  - Điểm chấm (recall@15 0,06, f1_on 0,11) **không có ý nghĩa**: Labels-v2 tính 201 sự kiện của cả 2 hiệp, trong khi bản thử chỉ chạy 5 phút đầu mỗi hiệp.
+- **Một điểm cần theo dõi ở bản full:** hiệp 2 của bản thử trên H100 bị "dính chữ" (từ không có dấu cách, ví dụ "Cityseekingto") từ khoảng giây thứ 10; hiệp 1 và bản L4 không bị. Code và tham số của họ giữ nguyên.
+- Đổi tên các notebook sang `_v8.16`.
+
 ## v8.15 (2026-12-05)
 Sửa lỗi lần chạy đầu tiên trên Modal: hàm `download` lỗi ngay khi khởi động (`IndexError: 2` ở `modal_app.py` dòng 38), và Modal khởi động lại liên tục.
 

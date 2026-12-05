@@ -1,4 +1,4 @@
-"""SoccerNarrate-7B on the 45 SoccerNarrate test games, on Modal (v8.14): the same run as
+"""SoccerNarrate-7B on the 45 SoccerNarrate test games, on Modal (v8.16): the same run as
 notebooks/colab_sn_test45 (their README: weights from Hugging Face + their baseline_infer.py, unchanged), on rented
 GPUs that do not disconnect, several in parallel.
 
@@ -20,8 +20,9 @@ Runs (from the repository folder):
     modal run paper/baseline_yes/modal_app.py --mode test                  # 1 game, 2 halves x 5 min (< $1)
     modal run --detach paper/baseline_yes/modal_app.py --mode full --shards 10   # 45 games, 10 GPUs in parallel
     modal run paper/baseline_yes/modal_app.py --mode full --action status  # progress
-    modal run paper/baseline_yes/modal_app.py --mode full --action eval    # summary + SoccerNarrate-Eval
-    modal volume get sn-data work/test ./modal_results/test                # copy results to your computer
+    $env:SN_JUDGE="1"; modal run paper/baseline_yes/modal_app.py --mode full --action eval   # + SoccerNarrate-Eval
+    mkdir modal_dl; cd modal_dl; modal volume get sn-data work/test .       # copy results to your computer
+                                                                           # (Windows: download into "." of an existing folder)
 GPU: SN_GPU=H100 (default) | A100-80GB | L4, e.g.  SN_GPU=A100-80GB modal run ...
 A run can be started again at any time: finished halves are skipped, unfinished ones run again from 0 s.
 """
@@ -165,8 +166,14 @@ def status(mode: str = "test"):
        f"--output_root /data/work/{mode}/SoccerNarrate-7B {extra}")
 
 
-@app.function(volumes={"/data": vol}, timeout=6 * 3600, secrets=[modal.Secret.from_name("qwen-judge", required_keys=[])]
-              if os.environ.get("SN_JUDGE") == "1" else [])
+# (v8.16) Always exactly ONE secret object, so that this file defines the same objects on your computer and in the
+# container (v8.15 had 0 or 1 secret depending on SN_JUDGE, which only exists on your computer: "Function has 2
+# dependencies but container got 3 object ids"). With SN_JUDGE=1 it is the real "qwen-judge" secret, else an empty one.
+JUDGE_SECRET = (modal.Secret.from_name("qwen-judge") if os.environ.get("SN_JUDGE") == "1"
+                else modal.Secret.from_dict({}))
+
+
+@app.function(volumes={"/data": vol}, timeout=6 * 3600, secrets=[JUDGE_SECRET])
 def evaluate(mode: str = "test"):
     """Summary + goal excerpts (no judge), then SoccerNarrate-Eval if QWEN_API_URL is set (secret qwen-judge,
     enabled with SN_JUDGE=1)."""
@@ -204,4 +211,4 @@ def main(mode: str = "test", shards: int = 1, action: str = "run"):
     status.remote(mode)
     if mode == "test":
         evaluate.remote(mode)
-    print(f"results: modal volume get sn-data work/{mode} ./modal_results/{mode}")
+    print(f"results: mkdir modal_dl; cd modal_dl; modal volume get sn-data work/{mode} .")
