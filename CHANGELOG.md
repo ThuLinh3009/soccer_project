@@ -3,6 +3,28 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.8 (2026-12-05)
+Thêm thư mục **`paper/`** (code và kết quả cho bài báo) với thí nghiệm đầu tiên **`paper/baseline_yes/`**: chỉ chạy luồng YES, **đúng như repo SoccerNarrate công bố** (mốc R0). Hướng dẫn: `paper/README.md`.
+
+- **Gọi nguyên** `streaming-vlm/streaming_vlm/inference/baseline_infer.py` của họ, với cài đặt mặc định. Không sửa code của họ.
+- Những phần thêm bao quanh, không đổi kết quả:
+  - `prepare_split.py`: chọn trận, bằng một cây thư mục rỗng đưa vào `--annos_root` của họ;
+  - `run_baseline.sh`:
+    - chạy N tiến trình trong tmux bằng `--num_shards/--shard_id` có sẵn của họ;
+    - thêm `--quiet`;
+    - đặt `PYTHONBREAKPOINT=0`;
+    - `DURATION=300` cho bản test;
+    - chép lên Drive mỗi 10 phút, chỉ chép file không đổi trong 5 phút.
+  - `status.py`: xem tiến độ (hiệp xong / dở / chưa chạy, thời gian mỗi bước, số giờ còn lại).
+    - `--clean`: chuyển file `.vtt` chạy dở sang `_incomplete/`. Script của họ bỏ qua mọi hiệp đã có file, kể cả file dở.
+  - `summarize.py`: thống kê (tỷ lệ giây có lời, số từ/phút, thời gian mỗi bước) và đoạn lời bình quanh bàn thắng.
+  - `run_eval.sh`: chạy tóm tắt, rồi `yes_flow/evaluate.py` (tên cầu thủ + nhắc sự kiện), rồi SoccerNarrate-Eval chính thức nếu có endpoint Qwen3-235B (`QWEN_API_URL`); `DRY=1` để chạy script chấm của họ mà không gọi giám khảo.
+- **Chạy thử local** (cây dữ liệu giả lập layout VM, video 224p đặt tên thành 720p, chữ do model giả sinh):
+  - `baseline_infer.py --dry_run` của họ nhận đúng 4 hiệp từ split;
+  - một hiệp dở (120/300 s) được phát hiện và chuyển đi; sau đó script của họ sẽ chạy lại hiệp đó;
+  - tóm tắt và `evaluate.py` chạy được.
+- Đổi tên các notebook sang `_v8.8` (nội dung không đổi).
+
 ## v8.7 (2026-12-05)
 Code chạy **luồng YES (SoccerNarrate-7B) + C1 + luồng NO + bộ xếp lịch streaming** trên VM GPU (B300), kèm phần chấm điểm. Hướng dẫn từng bước: `docs/RUN_VM_v8.7.md`.
 
