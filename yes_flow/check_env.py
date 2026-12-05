@@ -76,6 +76,8 @@ def main(a):
             root = os.path.join(a.sn_repo, "streaming-vlm")
             for p in (root, os.path.join(root, "streaming_vlm")):
                 sys.path.insert(0, p)
+            from yes_flow.sn_compat import patch
+            patch()
             from streaming_vlm.inference import inference as inf
             return f"MAX_PIXELS {inf.MAX_PIXELS}, MAX_TOKEN_PER_DURATION {inf.MAX_TOKEN_PER_DURATION}"
         ok &= step("5 SoccerNarrate inference imports", imp)

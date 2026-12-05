@@ -98,6 +98,8 @@ class SoccerNarrateBackend:
         for p in (root, os.path.join(root, "streaming_vlm")):
             if p not in sys.path:
                 sys.path.insert(0, p)
+        from yes_flow.sn_compat import patch
+        patch()  # their code needs transformers 4.57.1 + two old names (yes_flow/sn_compat.py)
         from streaming_vlm.inference.inference import load_model_and_processor, streaming_inference
         self.streaming_inference = streaming_inference
         self.model_path, self.model_base = model_path, model_base

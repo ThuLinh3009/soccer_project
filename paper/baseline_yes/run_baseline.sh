@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Yes flow only, exactly as SoccerNarrate published it (v8.8): their baseline_infer.py, their defaults, unchanged.
+# Yes flow only, exactly as SoccerNarrate published it (v8.10): their baseline_infer.py, their defaults, unchanged.
 #   bash paper/baseline_yes/run_baseline.sh RUN GAMES SUBSET PROCS
 #   bash paper/baseline_yes/run_baseline.sh test eval 2 1      test: 2 eval games, 5 min per half (DURATION=300)
 #   bash paper/baseline_yes/run_baseline.sh full eval 0 8      full: the 45 eval games (90 halves), 8 processes
-# Only added around their script: the list of games (prepare_split.py), N processes in tmux (their own
+# Their script is started through paper/baseline_yes/sn_compat.py (transformers compatibility fix, their code
+# unchanged). Only added around their script: the list of games (prepare_split.py), N processes in tmux (their own
 # --num_shards / --shard_id), --quiet (no per-second print: same results), PYTHONBREAKPOINT=0 (their inference.py has
 # breakpoint() calls in error branches), clean-up of halves cut by a crash (status.py --clean), a copy to Drive every
 # 10 min of the files untouched for 5 min (finished halves).
@@ -11,6 +12,7 @@
 # Resume: run the same command again (finished halves are skipped).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+REPO_DIR="$PWD"
 source scripts/vm_env.sh
 source "$VENV/bin/activate"
 RUN=${1:-test}
@@ -42,7 +44,8 @@ echo "$STATUS" > "$BASE/status_command.txt"
 rm -f "$BASE/pids.txt"
 for k in $(seq 0 $((PROCS - 1))); do
   CMD="cd '$SN_REPO'; source '$VENV/bin/activate'; export PYTHONBREAKPOINT=0 HF_HOME='$HF_HOME' HF_HUB_OFFLINE=1; \
-python streaming-vlm/streaming_vlm/inference/baseline_infer.py --model_path '$MODEL' --annos_root '$SPLIT' \
+python '$REPO_DIR/paper/baseline_yes/sn_compat.py' streaming-vlm/streaming_vlm/inference/baseline_infer.py \
+--model_path '$MODEL' --annos_root '$SPLIT' \
 --video_root '$DATA' --output_root '$OUT' --duration $DURATION --num_shards $PROCS --shard_id $k --quiet"
   if [ "$LAUNCHER" = "nohup" ]; then
     nohup bash -c "$CMD" >> "$BASE/logs/shard${k}.log" 2>&1 &
@@ -59,6 +62,23 @@ if [ "$LAUNCHER" = "tmux" ] && command -v rclone >/dev/null; then
     "while true; do rclone copy '$OUT' '$REMOTE/paper_runs/$RUN/SoccerNarrate-7B' --min-age 5m >/dev/null 2>&1; \
 rclone copy '$BASE/logs' '$REMOTE/paper_runs/$RUN/logs' >/dev/null 2>&1; sleep 600; done"
   tmux ls
+fi
+if [ "$LAUNCHER" = "nohup" ]; then
+  # an import / environment error kills the process in the first seconds: check, and show the log if so
+  sleep ${CHECK_AFTER:-90}
+  DEAD=0
+  k=0
+  for p in $(cat "$BASE/pids.txt"); do
+    if ! kill -0 "$p" 2>/dev/null; then
+      DEAD=1
+      echo "=== shard $k (PID $p) STOPPED. Last lines of $BASE/logs/shard${k}.log:"
+      tail -n 30 "$BASE/logs/shard${k}.log"
+    fi
+    k=$((k + 1))
+  done
+  if [ "$DEAD" = 1 ]; then echo "ERROR: a process stopped right after starting (see the log above)"; exit 2; fi
+  echo "all $PROCS processes running after ${CHECK_AFTER:-90} s:"
+  tail -n 2 "$BASE"/logs/shard*.log
 fi
 echo "progress:  $(cat "$BASE/status_command.txt")"
 echo "when all halves are finished:  bash paper/baseline_yes/run_eval.sh $RUN"

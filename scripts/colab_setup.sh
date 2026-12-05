@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Colab (A100) setup for SoccerNarrate (v8.9): the same environment as their streaming-vlm/scripts/env_infer.sh,
-# in its own Python 3.11 venv (Colab's own Python and torch are not touched). About 5 min; run once per session.
+# Colab (A100) setup for SoccerNarrate (v8.10), in its own Python 3.11 venv (Colab's Python and torch untouched).
+# About 5 min; run once per session. Versions: torch 2.7.1 + flash-attn 2.8.3 as their env_infer.sh, but
+# transformers 4.57.1 (the version that wrote the checkpoint; their pins 4.51.3 / 4.52.4 cannot import their code,
+# see yes_flow/sn_compat.py) and av unpinned (av 14.4.0 has no wheel for this Python: the whole install failed).
 #   VENV=/content/sn-venv SN_REPO=/content/SoccerNarrate HF_HOME=/content/hf bash scripts/colab_setup.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,8 +26,8 @@ command -v uv >/dev/null || pip install -q uv
 [ -x "$VENV/bin/python" ] || uv venv -q "$VENV" --python 3.11 --seed
 source "$VENV/bin/activate"
 uv pip install -q torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1
-uv pip install -q "transformers==4.51.3" "accelerate==1.8.1" "qwen_vl_utils==0.0.11" "decord==0.6.0" "av==14.4.0" \
-  "numpy<2.3" "liger_kernel==0.6.1" ffmpeg-python opencv-python-headless pillow sentencepiece timm einops \
+uv pip install -q "transformers==4.57.1" "accelerate==1.8.1" "qwen_vl_utils==0.0.11" "decord==0.6.0" av \
+  "numpy==2.2.6" "liger_kernel==0.6.1" ffmpeg-python opencv-python-headless pillow sentencepiece timm einops \
   huggingface_hub hf_transfer safetensors tqdm psutil
 uv pip install -q -e "$SN_REPO/streaming-vlm/streaming_vlm/livecc_utils"
 

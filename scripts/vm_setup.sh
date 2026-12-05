@@ -32,9 +32,10 @@ source "$VENV/bin/activate"
 # torch 2.7.1 built for CUDA 12.8: the first build with Blackwell kernels (B200 / B300). Their env uses the CUDA 12.6
 # build, which has no kernels for this GPU.
 uv pip install -q torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128
-# the versions of SoccerNarrate's streaming-vlm/scripts/env_infer.sh (last pins win there: transformers 4.51.3)
-uv pip install -q "transformers==4.51.3" "accelerate==1.8.1" "qwen_vl_utils==0.0.11" "decord==0.6.0" "av==14.4.0" \
-  "numpy<2.3" "liger_kernel==0.6.1" ffmpeg-python opencv-python-headless pillow sentencepiece timm einops \
+# transformers 4.57.1: the version that wrote the checkpoint (their pins 4.51.3 / 4.52.4 cannot import their code,
+# see yes_flow/sn_compat.py); av unpinned (14.4.0 has no wheel for Python 3.11 here)
+uv pip install -q "transformers==4.57.1" "accelerate==1.8.1" "qwen_vl_utils==0.0.11" "decord==0.6.0" av \
+  "numpy==2.2.6" "liger_kernel==0.6.1" ffmpeg-python opencv-python-headless pillow sentencepiece timm einops \
   huggingface_hub hf_transfer safetensors tqdm psutil ninja packaging
 uv pip install -q -e "$SN_REPO/streaming-vlm/streaming_vlm/livecc_utils"
 

@@ -3,6 +3,31 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.10 (2026-12-05)
+Sửa lỗi bản gốc trên Colab không chạy: `not started 4 halves`, không có `.vtt`, không có số chấm.
+
+- **Nguyên nhân 1:** gói `av==14.4.0` không có bản dựng sẵn cho Python 3.11. Lệnh cài cả nhóm gói ở `colab_setup.sh` bị dừng, nên `transformers` không được cài và script của họ lỗi ngay khi import. Đã bỏ ràng buộc phiên bản `av`.
+- **Nguyên nhân 2 (lỗi trong repo SoccerNarrate):** code công bố của họ **không chạy được với các phiên bản transformers ghi trong repo của họ** (4.51.3 / 4.52.4).
+  - Checkpoint của họ được lưu bằng transformers **4.57.1**, nên chuyển sang dùng 4.57.1.
+  - Đã thử trong container Linux Python 3.11; ở 4.57.1 cần bổ sung 4 chỗ tương thích (`yes_flow/sn_compat.py`), áp vào **trước khi** chạy script của họ, không sửa dòng nào trong code của họ:
+    1. đưa lại tên `flash_attn_varlen_func` vào `modeling_qwen2_vl` (chỉ phần Qwen2-VL dùng, không bao giờ chạy);
+    2. đưa lại tên `_flash_attention_forward` vào `modeling_qwen2_5_vl` (cũng chỉ phần Qwen2-VL import);
+    3. thuộc tính `_flash_attn_uses_top_left_mask` cho lớp attention (bằng False với flash-attn ≥ 2.1, giống bản cũ);
+    4. `get_video_features` / `get_image_features` trả về tuple ở transformers mới; ghép lại thành một tensor như code của họ cần. Số liệu và thứ tự giữ nguyên.
+- **Đã kiểm tra trên CPU** (container Linux, transformers 4.57.1, model Qwen2.5-VL tí hon trọng số ngẫu nhiên, video thật 224p; flash-attn được thay bằng SDPA chỉ trong bài thử này):
+  - `streaming_inference` của họ chạy trọn 24 s, rồi 90 s có đoạn đội hình trong `previous text`;
+  - đi qua cả phần cắt KV cache (text sink 512 + sliding 512);
+  - ra `.vtt` đúng định dạng; thời gian mỗi bước ổn định.
+  - Lời gọi `_flash_attention_forward` của họ khớp với hàm của transformers 4.57.1.
+- `paper/baseline_yes/sn_compat.py`: chạy script `baseline_infer.py` của họ (runpy, giữ nguyên tham số) sau khi áp các sửa trên. `run_baseline.sh`, `yes_flow/run_yes.py`, `yes_flow/check_env.py` dùng chung các sửa này.
+- **Notebook `colab_paper_baseline_v8.10.ipynb` báo lỗi rõ ràng:**
+  - cell 3 dừng nếu không có `ALL OK`;
+  - cell 6 (`run_baseline.sh`) kiểm tra sau 90 s, nếu có tiến trình đã chết thì in 30 dòng log cuối và dừng với lỗi;
+  - cell 7 in log nếu tiến trình dừng khi còn hiệp chưa xong;
+  - cell 8 không còn lỗi `FileNotFoundError` khi chưa có `summary.md`.
+- `scripts/vm_setup.sh`: cùng phiên bản (transformers 4.57.1, bỏ ràng buộc `av`).
+- Đổi tên các notebook sang `_v8.10`.
+
 ## v8.9 (2026-12-05)
 Chạy **paper baseline (SoccerNarrate-7B gốc, chỉ luồng YES)** trên **Colab A100**.
 

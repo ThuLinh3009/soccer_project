@@ -12,6 +12,7 @@ Mình chỉ thêm những phần bao quanh script của họ, **không đổi k�
 
 | Thêm | Vì sao |
 |---|---|
+| `sn_compat.py` (+ `yes_flow/sn_compat.py`) | Code công bố của họ **không chạy được với các phiên bản transformers ghi trong repo của họ** (4.51.3 / 4.52.4). Dùng transformers **4.57.1**, đúng phiên bản đã lưu checkpoint, và trước khi chạy script của họ thì bổ sung 4 chỗ tương thích (chi tiết trong file). Không sửa dòng nào trong code của họ, và không đổi phép tính của model |
 | `prepare_split.py` | Chọn trận. Script của họ chạy mọi trận có trong `--annos_root`, nên ở đây tạo một cây thư mục rỗng, mỗi trận một thư mục |
 | tmux + `--num_shards/--shard_id` (tùy chọn có sẵn của họ) | Chạy N tiến trình trên GPU B300 |
 | `--quiet` (tùy chọn của họ) | Không in chữ mỗi giây ra log. Kết quả không đổi |
@@ -27,9 +28,9 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Chạy trên Colab A100 (v8.9)
+### Chạy trên Colab A100 (v8.10)
 
-Notebook: `notebooks/colab_paper_baseline_v8.9.ipynb`, chọn runtime **A100 GPU**.
+Notebook: `notebooks/colab_paper_baseline_v8.10.ipynb`, chọn runtime **A100 GPU**.
 - Notebook dùng video và nhãn có sẵn trên Drive (`soccer_project/SoccerNet`) và ghi kết quả thẳng lên Drive (`soccer_project/work/paper_runs/<RUN>/`).
 - Không cần rclone hay tmux: các tiến trình chạy nền trong phiên Colab.
 
@@ -37,7 +38,7 @@ Notebook: `notebooks/colab_paper_baseline_v8.9.ipynb`, chọn runtime **A100 GPU
 |---|---|---|
 | 1 | `RUN = "test"` (2 trận, mỗi hiệp 5 phút) hoặc `"full"` (45 trận) | |
 | 2 | mount Drive, lấy code, xem GPU | in `## v8.9` và `A100`, rồi số tiến trình (40 GB: 1, 80 GB: 3) |
-| 3 | cài môi trường riêng (Python 3.11, torch 2.7.1, transformers 4.51.3, flash-attn 2.8.3) + tải model 16,6 GB, khoảng 5–8 phút | dòng cuối `ALL OK` |
+| 3 | cài môi trường riêng (Python 3.11, torch 2.7.1, transformers 4.57.1, flash-attn 2.8.3) + tải model 16,6 GB, khoảng 5–8 phút | dòng cuối `ALL OK` |
 | 4 | chép video + nhãn của các trận đã chọn về ổ Colab | không có dòng `THIẾU` |
 | 5 | (tùy chọn) đọc thử video + nạp model | `OK 4`, `OK 6` |
 | 6 | chạy nền script `baseline_infer.py` của họ | `started shard 0 (PID ...)` |
