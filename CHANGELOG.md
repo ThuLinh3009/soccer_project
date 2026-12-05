@@ -3,6 +3,23 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.14 (2026-12-05)
+Chạy SoccerNarrate-7B gốc trên 45 trận test bằng **Modal**: GPU thuê theo giây, không bị ngắt, chạy song song được. Lý do: Colab không kết nối được A100.
+
+- **`paper/baseline_yes/modal_app.py` (mới):**
+  - Image Modal có môi trường giống notebook Colab: Python 3.11, torch 2.7.1, transformers 4.57.1, flash-attn 2.8.3 (bản dựng sẵn), repo SoccerNarrate ở commit 8bba5f3, `livecc_utils`.
+  - Volume `sn-data` chứa weight, video, nhãn và kết quả.
+  - Các hàm:
+    - `download`: tải weight và video + nhãn của các trận đã chọn từ Hugging Face; bỏ qua file đã có; tạo `annos_test`;
+    - `prepare`: chuyển các file `.vtt` dở sang `_incomplete/`;
+    - `infer`: chạy lệnh test-set inference của README qua `sn_compat.py`, chia việc bằng `--num_shards/--shard_id` có sẵn; ghi Volume mỗi phút để không mất hiệp đã xong;
+    - `status`: xem tiến độ;
+    - `evaluate`: tóm tắt, và SoccerNarrate-Eval nếu có secret `qwen-judge`.
+  - Bản test: 1 trận (trận đầu tiên theo thứ tự script họ chạy), 2 hiệp × 5 phút. Bản full: 45 trận trên `--shards N` GPU.
+  - Token Hugging Face và API giám khảo nằm trong secret của Modal, không ghi trong code.
+- **Đã kiểm tra local:** file import được với `modal` 1.7.0, đủ 5 hàm (`download`, `prepare`, `infer`, `status`, `evaluate`). **Chưa chạy trên Modal.**
+- `paper/README.md`: thêm mục Modal. Đổi tên các notebook sang `_v8.14`.
+
 ## v8.13 (2026-12-05)
 Notebook `colab_sn_test45_v8.13.ipynb`: thấy log ngay trong lúc chạy, và số giờ còn lại ở bản test không còn gây hiểu nhầm.
 

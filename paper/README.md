@@ -28,7 +28,7 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Chạy trên Colab A100 (v8.13): `notebooks/colab_sn_test45_v8.13.ipynb`
+### Chạy trên Colab A100 (v8.14): `notebooks/colab_sn_test45_v8.14.ipynb`
 
 Notebook làm đúng theo README của repo gốc:
 1. clone `SoccerNarrate`;
@@ -42,7 +42,7 @@ Video đọc **thẳng từ Drive mount**, không chép. Kết quả ghi lên Dr
 | Cell | Làm gì | Kiểm tra |
 |---|---|---|
 | 1 | `MODE = "test"` (2 hiệp đầu, mỗi hiệp 5 phút, dùng `--max_jobs 2 --duration 300` có sẵn trong script của họ) hoặc `"full"` (90 hiệp) | |
-| 2 | mount Drive, clone repo gốc (commit 8bba5f3) + repo này | in `## v8.13`, tên GPU A100 |
+| 2 | mount Drive, clone repo gốc (commit 8bba5f3) + repo này | in `## v8.14`, tên GPU A100 |
 | 3 | môi trường suy luận (Python 3.11, torch 2.7.1, transformers 4.57.1, flash-attn 2.8.3) | dòng cuối `ALL OK` |
 | 4 | tải weight từ Hugging Face vào `/content/SoccerNarrate-7B` | thấy 4 file `model-0000x-of-00004.safetensors` |
 | 5 | tạo `--annos_root` của tập test 45 trận (xem bên dưới) | `45` |
@@ -61,6 +61,26 @@ Video đọc **thẳng từ Drive mount**, không chép. Kết quả ghi lên Dr
 - Nếu Drive bị gián đoạn giữa chừng, script của họ dừng hiệp đó và để lại file dở. Cell 6 tự chuyển file dở sang `_incomplete/` rồi chạy lại hiệp đó, nên không mất kết quả.
 
 **Colab mất kết nối:** chạy lại cell 1 → 6. Các hiệp đã xong (trên Drive) được bỏ qua.
+
+### Chạy trên Modal (v8.14): `paper/baseline_yes/modal_app.py`
+
+Cùng cách chạy như notebook Colab: weight từ Hugging Face, script `baseline_infer.py` của họ không sửa (chạy qua `sn_compat.py`). Khác ở chỗ chạy trên GPU thuê của Modal, không bị ngắt, và chạy được nhiều GPU song song (mỗi máy nhận một phần trận nhờ `--num_shards/--shard_id` có sẵn của họ).
+
+- **Dữ liệu:** tải thẳng từ Hugging Face vào ổ lưu trữ (Volume) `sn-data` của Modal:
+  - weight;
+  - video từ `SoccerNet/SoccerNet_raw_HQ`, nhánh `videos-720p`;
+  - nhãn từ `SoccerNet/SN-Labels`.
+- **Cài một lần trên máy bạn:**
+  1. `pip install modal`
+  2. `modal token new`
+  3. `modal secret create huggingface HF_TOKEN=<token HF có quyền SoccerNet>`
+- **Chạy:**
+  - `modal run paper/baseline_yes/modal_app.py --mode test`: 1 trận, 2 hiệp × 5 phút, dưới $1.
+  - `modal run --detach paper/baseline_yes/modal_app.py --mode full --shards 10`: 45 trận trên 10 GPU.
+  - `--action status`: xem tiến độ.
+  - `--action eval`: tóm tắt + SoccerNarrate-Eval. Bước chấm chỉ chạy khi đặt `SN_JUDGE=1` và đã tạo secret `qwen-judge`.
+  - `modal volume get sn-data work/<mode> ./modal_results/<mode>`: tải kết quả về máy.
+- **GPU:** mặc định H100. Đổi bằng biến môi trường `SN_GPU`, ví dụ `A100-80GB` hoặc `L4`.
 
 ### Điều kiện trước (VM)
 Đã làm Bước 1–3 của `docs/RUN_VM_v8.7.md`:
