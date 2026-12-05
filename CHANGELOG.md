@@ -10,7 +10,7 @@ Sửa lỗi lần chạy đầu tiên trên Modal: hàm `download` lỗi ngay kh
 - **Sửa:** `REPO = parents[2]` chỉ khi `modal.is_local()`; trên máy Modal dùng `/opt/mycode`, nơi code đã được đưa lên.
 - Môi trường (torch, flash-attn, SoccerNarrate) đã dựng thành công ở lần chạy lỗi: lỗi xảy ra sau bước đó.
 - **Kiểm tra local:** file import được trên máy này, và import được khi giả lập máy Modal (file ở thư mục một cấp, `is_local() = False`).
-- Đã dừng app bị lỗi (`modal app stop`). Đổi tên các notebook sang `_v8.15`.
+- App bị lỗi không còn container nào chạy, nên không cần dừng. Đổi tên các notebook sang `_v8.15`.
 
 ## v8.14 (2026-12-05)
 Chạy SoccerNarrate-7B gốc trên 45 trận test bằng **Modal**: GPU thuê theo giây, không bị ngắt, chạy song song được. Lý do: Colab không kết nối được A100.
