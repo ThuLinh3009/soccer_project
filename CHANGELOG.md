@@ -3,6 +3,25 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.11 (2026-12-05)
+Notebook mới **`notebooks/colab_sn_test45_v8.11.ipynb`**: chạy SoccerNarrate-7B gốc trên 45 video test, làm **đúng theo README của repo gốc**. Thay cho `colab_paper_baseline_v8.10.ipynb` (đã xóa).
+
+- **Các cell theo đúng thứ tự README:**
+  1. clone `MCG-NJU/SoccerNarrate` (commit 8bba5f3);
+  2. cài môi trường suy luận;
+  3. tải weight `JiaZihan1/SoccerNarrate-7B` từ Hugging Face vào `/content/SoccerNarrate-7B`;
+  4. chạy lệnh "SoccerNarrate-Eval Test-Set Inference" `baseline_infer.py --model_path --annos_root --video_root --output_root`;
+  5. chấm bằng `eval/llm_as_a_judge/soccernet_vtt_event_mentions.py`.
+- **Chạy một tiến trình, ngay trong cell** (không chạy nền), để thấy log của script họ. Bản test dùng các tùy chọn có sẵn của họ: `--max_jobs 2 --duration 300`. Bản full dùng `--quiet`.
+- **Đọc video thẳng từ Drive mount, bỏ bước chép về ổ Colab.** Model chỉ cần khoảng 0,5 MB/s, Drive mount đáp ứng dư. Khi file đọc bị lỗi, hiệp dở được `status.py --clean` chuyển sang `_incomplete/` và chạy lại.
+- **`--annos_root`:** README dùng `SoccerNet/asr/annos/test`, nhưng thư mục này không được công bố. Script của họ chỉ đọc tên thư mục `<giải>_<mùa>/<trận>/` bên trong, nên cell 5 tạo lại 45 thư mục rỗng đó từ danh sách trận test của họ. Không có bước chia tập nào khác (không train / valid).
+- `yes_flow/run_yes.py` `video_seconds`: đọc độ dài video bằng PyAV trước (chỉ đọc phần đầu file, nhanh qua Drive mount); decord để sau, vì decord quét cả file.
+- `paper/README.md`: viết lại mục Colab (bảng cell, giải thích `--annos_root`, vì sao đọc thẳng từ Drive).
+- **Chạy thử local:**
+  - cell 5 tạo tập test, `status.py --clean` chạy được;
+  - lệnh của cell 6 chạy qua `sn_compat.py` trong Docker (transformers 4.57.1) ở chế độ `--dry_run`: script của họ nhận `--max_jobs 2 --duration 300` và chọn đúng 2 hiệp đầu.
+- Đổi tên các notebook sang `_v8.11`.
+
 ## v8.10 (2026-12-05)
 Sửa lỗi bản gốc trên Colab không chạy: `not started 4 halves`, không có `.vtt`, không có số chấm.
 

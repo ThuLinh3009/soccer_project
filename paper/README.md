@@ -28,25 +28,39 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Chạy trên Colab A100 (v8.10)
+### Chạy trên Colab A100 (v8.11): `notebooks/colab_sn_test45_v8.11.ipynb`
 
-Notebook: `notebooks/colab_paper_baseline_v8.10.ipynb`, chọn runtime **A100 GPU**.
-- Notebook dùng video và nhãn có sẵn trên Drive (`soccer_project/SoccerNet`) và ghi kết quả thẳng lên Drive (`soccer_project/work/paper_runs/<RUN>/`).
-- Không cần rclone hay tmux: các tiến trình chạy nền trong phiên Colab.
+Notebook làm đúng theo README của repo gốc:
+1. clone `SoccerNarrate`;
+2. cài môi trường suy luận;
+3. tải weight `JiaZihan1/SoccerNarrate-7B` từ Hugging Face;
+4. chạy lệnh **"SoccerNarrate-Eval Test-Set Inference"** (`baseline_infer.py --model_path --annos_root --video_root --output_root`) trên 45 video test;
+5. chấm bằng `eval/llm_as_a_judge/soccernet_vtt_event_mentions.py` của họ.
+
+Video đọc **thẳng từ Drive mount**, không chép. Kết quả ghi lên Drive ở `soccer_project/work/sn_test45/<test|full>/`.
 
 | Cell | Làm gì | Kiểm tra |
 |---|---|---|
-| 1 | `RUN = "test"` (2 trận, mỗi hiệp 5 phút) hoặc `"full"` (45 trận) | |
-| 2 | mount Drive, lấy code, xem GPU | in `## v8.9` và `A100`, rồi số tiến trình (40 GB: 1, 80 GB: 3) |
-| 3 | cài môi trường riêng (Python 3.11, torch 2.7.1, transformers 4.57.1, flash-attn 2.8.3) + tải model 16,6 GB, khoảng 5–8 phút | dòng cuối `ALL OK` |
-| 4 | chép video + nhãn của các trận đã chọn về ổ Colab | không có dòng `THIẾU` |
-| 5 | (tùy chọn) đọc thử video + nạp model | `OK 4`, `OK 6` |
-| 6 | chạy nền script `baseline_infer.py` của họ | `started shard 0 (PID ...)` |
-| 7 | theo dõi; chờ đến khi xong, in tiến độ mỗi 10 phút | cuối cùng `finished 4 \| unfinished 0` (bản test) và `XONG` |
-| 8 | tóm tắt, chấm nhanh, SoccerNarrate-Eval (nếu có Secrets `QWEN_API_URL`, `QWEN_API_KEY`, `QWEN_MODEL`) | in `summary.md` |
+| 1 | `MODE = "test"` (2 hiệp đầu, mỗi hiệp 5 phút, dùng `--max_jobs 2 --duration 300` có sẵn trong script của họ) hoặc `"full"` (90 hiệp) | |
+| 2 | mount Drive, clone repo gốc (commit 8bba5f3) + repo này | in `## v8.11`, tên GPU A100 |
+| 3 | môi trường suy luận (Python 3.11, torch 2.7.1, transformers 4.57.1, flash-attn 2.8.3) | dòng cuối `ALL OK` |
+| 4 | tải weight từ Hugging Face vào `/content/SoccerNarrate-7B` | thấy 4 file `model-0000x-of-00004.safetensors` |
+| 5 | tạo `--annos_root` của tập test 45 trận (xem bên dưới) | `45` |
+| 6 | chạy lệnh test-set inference của README | `jobs: 2` (test) / `jobs: 90` (full), cuối cùng `done: completed=...` |
+| 7 | tiến độ | `finished 2` (test) |
+| 8 | đọc thử `.vtt`, thống kê + đoạn quanh bàn thắng, SoccerNarrate-Eval (nếu có Secrets `QWEN_*`) | |
 
-- **Colab mất kết nối:** chạy lại cell 1 → 6. Phải cài lại môi trường (cell 3) và chép lại video (cell 4), vì ổ Colab bị xóa khi đổi phiên. Kết quả nằm trên Drive nên các hiệp đã xong được bỏ qua; hiệp dở được chạy lại từ đầu.
-- **Thời gian (ước tính, sẽ đo ở bản test):** A100 khoảng 0,45–0,6 s mỗi bước, tức khoảng 30–40 giờ cho 45 trận với 1 tiến trình. Bản 80 GB chạy 3 tiến trình nhanh hơn khoảng 1,5–2 lần. Một phiên Colab có giới hạn thời gian, nên bản `full` thường phải chạy qua nhiều phiên; chạy lại cell 1 → 6 mỗi phiên.
+**Có cần chia tập không?** Không có bước chia train / valid / test nào: không train, chỉ chạy checkpoint của họ trên 45 trận test. Nhưng script `baseline_infer.py` của họ cần biết **trận nào thuộc tập test**:
+- README truyền `--annos_root /path/to/SoccerNet/asr/annos/test`. Script **chỉ đọc tên các thư mục con** `<giải>_<mùa>/<trận>/` trong đó, không đọc file bên trong.
+- Thư mục `asr/annos/test` của họ **không được công bố**. Trên Hugging Face chỉ có `sft/` và `dpo/`.
+- Vì vậy cell 5 tạo lại đúng các thư mục đó (rỗng), từ danh sách 45 trận test đọc ra từ `sft/soccernet_test_with_seeks.jsonl` của họ (`yes_flow/lists/snarr_eval_45.txt`).
+- Không có `--annos_root` thì script của họ chạy **mọi** video trong `--video_root`, tức cả 500 trận.
+
+**Vì sao đọc thẳng từ Drive được:**
+- Model xử lý chậm (khoảng 0,5 s cho mỗi giây video trên A100), nên chỉ cần đọc video khoảng 0,5 MB/s, Drive mount đáp ứng dư.
+- Nếu Drive bị gián đoạn giữa chừng, script của họ dừng hiệp đó và để lại file dở. Cell 6 tự chuyển file dở sang `_incomplete/` rồi chạy lại hiệp đó, nên không mất kết quả.
+
+**Colab mất kết nối:** chạy lại cell 1 → 6. Các hiệp đã xong (trên Drive) được bỏ qua.
 
 ### Điều kiện trước (VM)
 Đã làm Bước 1–3 của `docs/RUN_VM_v8.7.md`:
