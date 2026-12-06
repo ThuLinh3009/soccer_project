@@ -1,6 +1,6 @@
 """Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server. Runs on Colab.
 (v8.17 split zips in 40 GB parts; v8.18 --mode full; v8.20 resume check; v8.21 one zip per set, sent by the Drive API;
- v8.22 --mode full leaves out hidden folders such as .cache/huggingface)
+ v8.22 --mode full leaves out hidden folders such as .cache/huggingface; v8.23 cli() for notebooks)
 
 Input (what notebooks/colab_download_720p wrote on Drive):
     <src>/<league>/<season>/<match>/{1_720p.mkv, 2_720p.mkv, Labels-v2.json, Labels-caption.json}
@@ -25,8 +25,9 @@ a run starts a zip only if it fits in --budget_gb (default 700), except the firs
 SoccerNet_<set>_partNN.zip, SoccerNet_full_partNN.zip; default out soccer_project/zips or zips_full).
 
 usage (Colab: drive.mount and google.colab.auth.authenticate_user() first, see notebooks/colab_pack_dataset_*.ipynb):
-    %run paper/server/pack_drive_dataset.py --mode split [--sets test45 val45 train] [--dry_run]
-    %run paper/server/pack_drive_dataset.py --mode full
+    import pack_drive_dataset as P          # with paper/server on sys.path; not %run (see cli())
+    P.cli(["--mode", "split", "--sets", "test45", "val45", "train", "--dry_run"])
+    P.cli(["--mode", "full"])
 """
 import json
 import os
@@ -233,6 +234,8 @@ def main(a):
         parts = {n: f for n, f in parts.items()
                  if any(n.startswith(f"SoccerNet_{s}_") or n in keep.get(s, ()) or n == ONE_ZIP.get(s)
                         for s in a.sets)}
+    if not parts:
+        raise SystemExit(f"no zip file in the plan (--mode {a.mode} --sets {a.sets}): nothing done")
     if one:
         return main_one_zip(a, parts, problems, full)
     os.makedirs(a.out, exist_ok=True)
@@ -302,18 +305,25 @@ def main(a):
     print("ALL PARTS DONE" if not left else f"{len(left)} parts left: run the same command again")
 
 
-if __name__ == "__main__":
+def cli(argv=None):
+    """Command line; from a notebook: cli(["--mode", "split", ...]). (v8.23) The notebook imports this module and calls
+    cli() instead of %run: %run copies the globals of the script (SETS, GB ...) into the notebook, which replaced the
+    notebook's own SETS and gave an empty plan in the next cell."""
     p = ArgumentParser(description="Zip the SoccerNet data on Drive for a rented server")
     p.add_argument("--src", default="/content/drive/MyDrive/soccer_project/SoccerNet")
     p.add_argument("--out", default=None, help="default next to --src: dataset_split3/ or dataset_full/ "
                    "(--part_gb > 0: zips/ or zips_full/)")
     p.add_argument("--mode", choices=["split", "full"], default="split",
                    help="split: test45 / val45 / train zips (437 games); full: every game on Drive, no split")
-    p.add_argument("--sets", nargs="*", default=None,
+    p.add_argument("--sets", nargs="*", default=None, choices=["labels", *SETS],
                    help="split mode: test45 val45 train (and labels with --part_gb > 0); default: all")
     p.add_argument("--part_gb", type=float, default=0,
                    help="0 (default, v8.21): one zip per set sent by the Drive API; N > 0: parts of at most N GB "
                         "written on the Drive mount (v8.17-v8.20)")
     p.add_argument("--budget_gb", type=float, default=700, help="stop after this many GB in one run (Drive limit)")
     p.add_argument("--dry_run", action="store_true", help="only print the plan and the missing files")
-    main(p.parse_args())
+    main(p.parse_args(argv))
+
+
+if __name__ == "__main__":
+    cli()

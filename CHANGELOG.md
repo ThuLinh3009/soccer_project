@@ -3,6 +3,17 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.23 (2026-12-06)
+Sửa notebook nén: cell 4 báo `0 zip files ... ALL ZIPS DONE` mà không gửi gì lên Drive.
+
+- **Nguyên nhân:** notebook gọi script bằng `%run`. Sau khi chạy xong, `%run` chép mọi biến của script vào notebook, trong đó có `SETS` (một dict). Biến này ghi đè `SETS = "test45 val45 train"` của notebook. Vì vậy cell tiếp theo truyền `--sets` toàn chữ vô nghĩa, kế hoạch rỗng, và script vẫn in "ALL ZIPS DONE". Cell 3 chạy đúng vì là lần `%run` đầu tiên. **Không có gì bị gửi hay bị hỏng trên Drive.**
+- **Sửa:**
+  - notebook nạp script như một module và gọi `pack(...)` → `pack_drive_dataset.cli([...])`, không còn chép biến nào vào notebook;
+  - `--sets` chỉ nhận `labels test45 val45 train`, giá trị khác thì báo lỗi ngay;
+  - kế hoạch rỗng thì dừng và báo lỗi, không in "ALL ZIPS DONE".
+- Đã thử: gọi cell 3 → 4 → 5 liên tiếp trong cùng một tiến trình Python (như kernel Colab) với Drive giả lập. Cả 3 file được gửi và kiểm tra, cell 5 báo đủ 3 file `done`, `SETS` của notebook giữ nguyên.
+- Đổi tên các notebook sang `_v8.23`.
+
 ## v8.22 (2026-12-06)
 Sửa bản full (`MODE = "full"`): bỏ qua các thư mục ẩn.
 
