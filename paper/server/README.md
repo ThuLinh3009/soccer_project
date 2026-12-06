@@ -31,7 +31,7 @@ cd soccer_project                                # thư mục gốc của repo, 
 
 Video SoccerNet thuộc **NDA**: người chạy server phải là người đã được SoccerNet duyệt.
 
-**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.17.ipynb` tạo), chép về `/data/zips`:
+**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.18.ipynb` tạo), chép về `/data/zips`:
 ```bash
 # cài rclone, rồi `rclone config` một remote tên gdrive (Google Drive của người được chia sẻ thư mục zips)
 rclone copy gdrive:soccer_project/zips /data/zips --progress --transfers 4
@@ -40,6 +40,9 @@ rclone copy gdrive:soccer_project/zips /data/zips --progress --transfers 4
 - Code 1 chỉ cần `SoccerNet_labels.zip` và `SoccerNet_test45_part*.zip`.
 - Code 2 cần tất cả các file zip.
 - Script tự giải nén vào `/data/SoccerNet/...` khi chạy.
+- (v8.18) **Bản full không chia** (`soccer_project/zips_full/SoccerNet_full_partNN.zip`, toàn bộ trận trên Drive, khoảng 995 GB) cũng dùng được:
+  - `rclone copy gdrive:soccer_project/zips_full /data/zips --progress --transfers 4`;
+  - khi không có zip theo split, script giải nén toàn bộ các file `SoccerNet_full_*` rồi tự lấy đúng các trận cần.
 
 **Cách B: tải thẳng từ Hugging Face** bằng token của tài khoản đã được SoccerNet duyệt. Không cần file zip, thường nhanh hơn:
 ```bash

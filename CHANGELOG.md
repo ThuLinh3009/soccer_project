@@ -3,6 +3,23 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.18 (2026-12-06)
+Thêm **bản nén full, không chia split**.
+
+- `paper/server/pack_drive_dataset.py --mode full`:
+  - nén **mọi thư mục trận** dưới `SoccerNet/` trên Drive (mọi giải, mọi split, mọi file trong thư mục trận: video mọi độ phân giải, Labels-v2, Labels-caption…), theo thứ tự tên;
+  - kết quả: `soccer_project/zips_full/SoccerNet_full_partNN.zip` và `manifest_full.json`;
+  - bỏ qua các file tải dở (`.part`); trận không có video vẫn được nén các file còn lại và được in cảnh báo.
+  - Vẫn giữ các tính năng của bản split: tối đa 40 GB mỗi file, nguyên trận; ghi `.partial` rồi mới đổi tên; chạy lại thì làm tiếp; dừng ở 700 GB mỗi lần chạy.
+  - Chế độ `split` (mặc định) giữ nguyên.
+- Notebook `colab_pack_dataset_v8.18.ipynb`: thêm biến `MODE = "split" | "full"` ở cell 1.
+- `fetch_data.py` (server): khi không có zip theo split, dùng các file `SoccerNet_full_part*.zip`, giải nén hết rồi kiểm tra đủ trận cần.
+- **Đã kiểm tra local** trên bản giả lập Drive gồm 439 thư mục trận (437 trận và 2 thư mục thêm: một có video 224p và một file `.part`, một chỉ có nhãn):
+  - ra 6 file zip, dừng đúng ở giới hạn rồi chạy lại làm tiếp;
+  - đủ 875 video và 730 file json, không có file `.part`;
+  - `fetch_data.py` giải nén được các file zip full và tìm ra đúng file thiếu.
+- Đổi tên các notebook sang `_v8.18`.
+
 ## v8.17 (2026-12-06)
 Code để **người khác chạy trên server thuê**: nén dữ liệu trên Drive, code 1 (weight gốc trên 45 trận test) và code 2 (train lại với split train / val / test). Thư mục mới `paper/server/`, hướng dẫn trong `paper/server/README.md`.
 

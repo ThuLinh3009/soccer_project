@@ -1,7 +1,8 @@
 """Put the videos + labels of a set of games under VIDEO_ROOT, and check them (v8.17).
 
 Two sources, the first one found is used:
-  1. zip files made by paper/server/pack_drive_dataset.py, in --zip_dir (copied from Google Drive to the server);
+  1. zip files made by paper/server/pack_drive_dataset.py, in --zip_dir (copied from Google Drive to the server):
+     the split zips (SoccerNet_labels / _test45_ / _val45_ / _train_), or else the full-data zips (SoccerNet_full_*);
   2. Hugging Face, with an HF_TOKEN of an account that SoccerNet approved (NDA):
      videos SoccerNet/SoccerNet_raw_HQ (branch videos-720p), labels SoccerNet/SN-Labels (same as the Modal run).
 Files already on disk are kept. Ends with a check: every game of the sets has both 720p halves and Labels-v2.json.
@@ -36,6 +37,8 @@ def from_zips(zip_dir, video_root, sets, verify):
     zips = sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_labels.zip")))
     for s in sets:
         zips += sorted(glob.glob(os.path.join(zip_dir, f"SoccerNet_{s}_part*.zip")))
+    if len(zips) <= 1:  # (v8.18) no split zips: the full-data zips (pack_drive_dataset.py --mode full), all of them
+        zips += sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_full_part*.zip")))
     dest = os.path.dirname(os.path.normpath(video_root))  # the zips hold SoccerNet/<league>/...
     if os.path.basename(os.path.normpath(video_root)) != "SoccerNet":
         raise SystemExit("with zips, --video_root must end with /SoccerNet (the folder name inside the zips)")

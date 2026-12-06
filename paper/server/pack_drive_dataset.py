@@ -1,4 +1,5 @@
-"""Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server (v8.17). Runs on Colab.
+"""Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server (v8.17; --mode full v8.18).
+Runs on Colab.
 
 Input (what notebooks/colab_download_720p wrote on Drive):
     <src>/<league>/<season>/<match>/{1_720p.mkv, 2_720p.mkv, Labels-v2.json, Labels-caption.json}
@@ -8,6 +9,10 @@ Output, in <out> on Drive:
     SoccerNet_val45_partNN.zip      the 45 val games       (about 90 GB)
     SoccerNet_train_partNN.zip      the 347 train games    (about 690 GB)
     manifest.json                   which games are in which part, sizes, parts finished
+--mode full (v8.18): EVERY game folder found under <src> (all leagues, all splits, every file in it: all videos,
+Labels-v2, Labels-caption, ...), not grouped by split, in name order; default --out .../zips_full:
+    SoccerNet_full_partNN.zip       (about 995 GB for the 500 games of SoccerNet with 720p videos)
+    manifest_full.json
 Inside every zip the paths are SoccerNet/<league>/<season>/<match>/<file>: on the server
     unzip -q '<zip>' -d /data      ->  /data/SoccerNet/<league>/<season>/<match>/...
 Videos are stored, not compressed (.mkv is already compressed: compressing would only cost time).
@@ -20,6 +25,7 @@ run stops by itself after --budget_gb (default 700) and continues the next day.
 usage (Colab, Drive mounted):
     python paper/server/pack_drive_dataset.py --src /content/drive/MyDrive/soccer_project/SoccerNet \
         --out /content/drive/MyDrive/soccer_project/zips [--sets labels test45 val45 train] [--dry_run]
+    python paper/server/pack_drive_dataset.py --mode full --src ... --out /content/drive/MyDrive/soccer_project/zips_full
 """
 import json
 import os
@@ -77,6 +83,34 @@ def plan(src, part_gb):
     return parts, problems
 
 
+def plan_full(src, part_gb):
+    """--mode full: every <league>/<season>/<match> folder under src with all its files (unfinished downloads,
+    *.part, left out), whole games per part, in name order."""
+    games = sorted(os.path.relpath(d, src).replace(os.sep, "/")
+                   for d in (os.path.join(src, a, b, c) for a in sorted(os.listdir(src))
+                             if os.path.isdir(os.path.join(src, a))
+                             for b in sorted(os.listdir(os.path.join(src, a))) if os.path.isdir(os.path.join(src, a, b))
+                             for c in sorted(os.listdir(os.path.join(src, a, b))))
+                   if os.path.isdir(d))
+    parts, problems, cur, cur_bytes, k = {}, [], [], 0, 1
+    for g in games:
+        names = sorted(n for n in os.listdir(os.path.join(src, g))
+                       if os.path.isfile(os.path.join(src, g, n)) and not n.endswith((".part", ".partial", ".tmp")))
+        fs = files_of(src, g, names)
+        if not any(n.endswith((".mkv", ".mp4")) for n in names):
+            problems.append(f"no video: {g}")
+        size = sum(s for _, _, s in fs)
+        if cur and cur_bytes + size > part_gb * GB:
+            parts[f"SoccerNet_full_part{k:02d}.zip"] = cur
+            cur, cur_bytes, k = [], 0, k + 1
+        cur += fs
+        cur_bytes += size
+    if cur:
+        parts[f"SoccerNet_full_part{k:02d}.zip"] = cur
+    print(f"--mode full: {len(games)} game folders under {src}")
+    return parts, problems
+
+
 def write_zip(path, files):
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as z:
         for i, (src, arc, size) in enumerate(files, 1):
@@ -96,13 +130,15 @@ def check_zip(path, files):
 
 
 def main(a):
+    full = a.mode == "full"
+    a.out = a.out or os.path.join(os.path.dirname(os.path.normpath(a.src)), "zips_full" if full else "zips")
     os.makedirs(a.out, exist_ok=True)
-    parts, problems = plan(a.src, a.part_gb)
-    if a.sets:
+    parts, problems = plan_full(a.src, a.part_gb) if full else plan(a.src, a.part_gb)
+    if a.sets and not full:
         keep = {"labels": ("SoccerNet_labels.zip",)}
         parts = {n: f for n, f in parts.items()
                  if any(n.startswith(f"SoccerNet_{s}_") or n in keep.get(s, ()) for s in a.sets)}
-    man_path = os.path.join(a.out, "manifest.json")
+    man_path = os.path.join(a.out, "manifest_full.json" if full else "manifest.json")
     manifest = json.load(open(man_path, encoding="utf-8")) if os.path.exists(man_path) else {"done": {}}
     manifest["parts"] = {n: {"bytes": sum(s for _, _, s in fs), "files": len(fs),
                              "games": sorted({arc.split("/", 1)[1].rsplit("/", 1)[0] for _, arc, _ in fs})}
@@ -117,7 +153,8 @@ def main(a):
         print(f"  {'done ' if n not in todo else 'to do'}  {n:34s} {p['bytes'] / GB:6.1f} GB  "
               f"{len(p['games']):3d} games  {p['files']} files")
     if problems:
-        print(f"MISSING on Drive ({len(problems)}): these files will not be in the zips")
+        print(f"MISSING on Drive ({len(problems)}): " + ("game folders without a video (their other files are "
+              "still zipped)" if full else "these files will not be in the zips"))
         for x in problems[:40]:
             print("  ", x)
     if a.dry_run:
@@ -152,8 +189,10 @@ def main(a):
 if __name__ == "__main__":
     p = ArgumentParser(description="Zip the SoccerNet data on Drive for a rented server")
     p.add_argument("--src", default="/content/drive/MyDrive/soccer_project/SoccerNet")
-    p.add_argument("--out", default="/content/drive/MyDrive/soccer_project/zips")
-    p.add_argument("--sets", nargs="*", default=None, help="labels test45 val45 train (default: all)")
+    p.add_argument("--out", default=None, help="default: zips/ (split) or zips_full/ (full) next to --src")
+    p.add_argument("--mode", choices=["split", "full"], default="split",
+                   help="split: test45 / val45 / train zips (437 games); full: every game on Drive, no split")
+    p.add_argument("--sets", nargs="*", default=None, help="split mode: labels test45 val45 train (default: all)")
     p.add_argument("--part_gb", type=float, default=40, help="largest zip size (whole games per zip)")
     p.add_argument("--budget_gb", type=float, default=700, help="stop after this many GB in one run (Drive limit)")
     p.add_argument("--dry_run", action="store_true", help="only print the plan and the missing files")
