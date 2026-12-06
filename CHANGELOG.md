@@ -3,6 +3,24 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.26 (2026-12-06)
+Sửa bước kiểm tra sau khi gửi xong một file zip. Lần chạy thật đầu tiên trên Colab dừng với `size on Drive None != 92750895631` khi `SoccerNet_test.zip` vừa gửi xong.
+
+- **Nguyên nhân:** khi nhận byte cuối, Drive trả về thông tin file chỉ gồm `id` và `name`, **không có `size`**, trừ khi yêu cầu trường đó (`fields`). Bước kiểm tra đọc `size` từ câu trả lời này, nên được `None`. Máy chủ Drive giả lập dùng để thử luôn trả `size`, nên không thấy lỗi.
+- **File không hỏng:** Drive chỉ tạo file khi đã nhận đủ byte. `SoccerNet_test.zip` (92,75 GB) đã nằm đủ trên Drive. **Không xoá nó.** Lời khuyên "Delete it on Drive" trong thông báo lỗi là sai trong trường hợp này.
+- **Sửa** (`drive_zip_upload.py`):
+  - khi bắt đầu gửi thì yêu cầu `fields=id,name,size`;
+  - nếu câu trả lời vẫn không có `size` thì hỏi lại bằng `files.get`;
+  - đọc lại phần cuối file bằng khoảng byte cụ thể (`bytes=<đầu>-<cuối>`).
+- **File đã gửi xong nhưng chưa được kiểm tra** (đúng trường hợp `SoccerNet_test.zip`):
+  - khi chạy lại, script thấy file trên Drive đúng kích thước nên coi là xong, không gửi lại;
+  - script đọc lại danh mục cuối file (tên, kích thước, CRC của từng file con) từ Drive và so với trạng thái đã lưu, rồi in `checked ... (read back from Drive)` và gửi tiếp các file còn lại.
+- **Đã thử** trên máy chủ Drive giả lập, đã sửa để giống Drive thật (cuối lượt gửi không trả `size` nếu không yêu cầu):
+  - code v8.25 cho đúng lỗi như trên Colab;
+  - sau đó code v8.26 nhận file test là xong, kiểm tra đọc lại khớp, gửi `val` và `train`;
+  - lần chạy cuối báo đủ 3 file, không có file trùng.
+- Đổi tên các notebook sang `_v8.26`.
+
 ## v8.25 (2026-12-06)
 Gom toàn bộ code của paper vào `paper/`, và viết hướng dẫn chạy cho người chạy server.
 

@@ -191,8 +191,9 @@ class Drive:
         return fid
 
     def start(self, parent, name):
-        r = self.s.post(f"{self.base}/upload/drive/v3/files",
-                        params={"uploadType": "resumable", "supportsAllDrives": "true"}, timeout=120,
+        r = self.s.post(f"{self.base}/upload/drive/v3/files",   # (v8.26) fields: else the answer has no size
+                        params={"uploadType": "resumable", "supportsAllDrives": "true",
+                                "fields": "id,name,size"}, timeout=120,
                         headers={"X-Upload-Content-Type": "application/zip"},
                         json={"name": name, "parents": [parent], "mimeType": "application/zip"})
         self._check(r, f"start upload of {name}")
@@ -219,10 +220,18 @@ class Drive:
         return self._answer(self.s.put(uri, data=data, timeout=600,
                                        headers={"Content-Range": rng, "Content-Length": str(len(data))}))
 
-    def tail(self, file_id, n):
-        r = self.s.get(f"{self.base}/drive/v3/files/{file_id}", timeout=120, headers={"Range": f"bytes=-{n}"},
+    def meta(self, file_id):
+        """(v8.26) id, name, size of a file (the end of an upload answers only id and name unless fields is asked)."""
+        r = self.s.get(f"{self.base}/drive/v3/files/{file_id}", timeout=120,
+                       params={"fields": "id,name,size", "supportsAllDrives": "true"})
+        return self._check(r, "file size").json()
+
+    def tail(self, file_id, n, size):
+        """The last n bytes of a file of `size` bytes (an explicit range: bytes=<first>-<last>)."""
+        r = self.s.get(f"{self.base}/drive/v3/files/{file_id}", timeout=300,
+                       headers={"Range": f"bytes={size - n}-{size - 1}"},
                        params={"alt": "media", "supportsAllDrives": "true"})
-        return self._check(r, "read back").content
+        return self._check(r, "read back").content[-n:]
 
 
 # ------------------------------------------------------------------------------------------------------ the upload
@@ -344,9 +353,12 @@ def _retry(drive, f):
 def check_uploaded(drive, f, layout, crcs):
     """None if the file on Drive has the planned size and ends with the planned central directory (every name, size
     and CRC-32); else what differs. Without every CRC (an earlier run finished the upload) only the size is checked."""
+    if f.get("size") is None:            # (v8.26) the end of an upload answers only id and name: ask for the size
+        f = drive.meta(f["id"])
     if int(f.get("size", -1)) != layout.total:
         return f"size on Drive {f.get('size')} != {layout.total}"
     if any(e.arc not in crcs for e in layout.entries):
         return None
     want = layout.central(crcs)
-    return None if drive.tail(f["id"], len(want)) == want else "the end of the file read back from Drive differs"
+    got = drive.tail(f["id"], len(want), layout.total)
+    return None if got == want else "the end of the file read back from Drive differs"

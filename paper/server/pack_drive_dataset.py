@@ -191,6 +191,18 @@ def main_one_zip(a, parts, problems, full):
     with open(os.path.join(state_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump({"parts": {n: {"bytes": layouts[n].total, "files": len(fs), "games": games_in(fs)}
                              for n, fs in parts.items()}}, f, indent=1)
+    for n in sorted(done):  # (v8.26) a zip whose upload ended but whose check did not run (v8.25 stopped there)
+        st = os.path.join(state_dir, n + ".json")
+        if not os.path.exists(st):
+            continue
+        crcs = json.load(open(st, encoding="utf-8")).get("crcs", {})
+        f = next(f for f in on_drive[n] if int(f.get("size", -1)) == layouts[n].total)
+        bad = Z.check_uploaded(drive, f, layouts[n], crcs)
+        if bad:
+            raise SystemExit(f"{n} on Drive: {bad}. Delete it on Drive and run again.")
+        os.remove(st)
+        print(f"  checked {n} on Drive: size and the list of every file with its CRC "
+              + ("(read back from Drive)" if all(e.arc in crcs for e in layouts[n].entries) else "(size only)"))
     if a.dry_run:
         return
     sent = 0.0
