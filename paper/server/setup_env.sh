@@ -5,7 +5,7 @@
 # Two envs, as their README (streamingvlm-infer / streamingvlm-sft), made with uv instead of conda. Same versions as
 # the Modal run of v8.16 for inference. One change from their env files, for both envs: transformers 4.57.1, the
 # version that wrote both released checkpoints (SoccerNarrate-7B and -7B-SFT config.json); their pins 4.51.3 / 4.52.4
-# cannot import their own code (yes_flow/sn_compat.py; checked again for train.py / train_dpo.py in v8.17).
+# cannot import their own code (paper/sn_common/sn_compat.py; checked again for train.py / train_dpo.py in v8.17).
 # Training env: qwen_vl_utils 0.0.14 (their train_dpo.py imports VIDEO_MAX_TOKEN_NUM, which 0.0.11 does not have),
 # deepspeed 0.17.1 and peft as their env_sft.sh.
 # Safe to run again: what is already installed is kept.

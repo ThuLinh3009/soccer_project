@@ -5,7 +5,7 @@
 # and watch the loss on the test file; here 45 val games are held out). Data: the split zips in $ZIP_DIR
 # (pack_drive_dataset.py --mode split, v8.21: SoccerNet_train.zip, SoccerNet_val.zip, SoccerNet_test.zip).
 #
-#   split (paper/server/make_split.py, lists in yes_flow/lists/, fixed for everybody):
+#   split (paper/server/make_split.py, lists in paper/sn_common/lists/, fixed for everybody):
 #     test   45 games  their test set, unchanged (snarr_eval_45.txt)            -> same numbers as code 1 and the paper
 #     val    45 games  taken out of their training games (split3_val45.txt)    -> SFT validation loss (their eval_*)
 #     train 347 games  the rest (split3_train.txt)                              -> SFT samples and DPO pairs
@@ -131,7 +131,7 @@ fi
 ROWS+=(--summary "$RD/test45/official_eval/SoccerNarrate-7B-retrain/sliding_window_event_mentions_summary.json"
        --name "retrained SFT + DPO (train 347 games)")
 if [ "$EVAL_VAL" = 1 ]; then
-  MODEL_PATH="$DPO" MODEL_NAME=SoccerNarrate-7B-retrain GAMES="$REPO_DIR/yes_flow/lists/split3_val45.txt" \
+  MODEL_PATH="$DPO" MODEL_NAME=SoccerNarrate-7B-retrain GAMES="$REPO_DIR/paper/sn_common/lists/split3_val45.txt" \
     RUN_DIR="$RD/val45" SMOKE="$SMOKE" bash paper/server/infer_and_eval.sh
   echo "(val metrics: $RD/val45/metrics.md; not in the test table)"
 fi

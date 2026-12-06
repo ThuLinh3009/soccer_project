@@ -13,8 +13,8 @@ import shutil
 import sys
 from argparse import ArgumentParser
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from yes_flow import games as G  # noqa: E402
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # paper/ (v8.25)
+from sn_common import games as G  # noqa: E402
 
 MARK = ".paper_split"
 

@@ -12,8 +12,8 @@ import os
 import runpy
 import sys
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from yes_flow.sn_compat import patch  # noqa: E402
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # paper/ (v8.25)
+from sn_common.sn_compat import patch  # noqa: E402
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

@@ -1,11 +1,18 @@
 # paper/
 
-Code và kết quả phục vụ bài báo. Mỗi thí nghiệm nằm trong một thư mục con.
+Code và kết quả phục vụ bài báo. **Mọi code của paper nằm trong `paper/`** và chỉ dùng các file trong thư mục này (từ v8.25), không phụ thuộc phần còn lại của repo.
+
+> **Chạy trên server (người được giao chạy): đọc [`server/README.md`](server/README.md).**
+> Hướng dẫn từ đầu đến cuối: lấy code, lấy dữ liệu, gắn API giám khảo Qwen3, gắn mã Hugging Face, chạy, kết quả, lỗi thường gặp.
 
 | Thư mục | Nội dung |
 |---|---|
-| `baseline_yes/` | **Chỉ luồng YES, chạy đúng như repo SoccerNarrate công bố** (mốc so sánh R0). Gọi nguyên script `baseline_infer.py` của họ, cài đặt mặc định, không sửa code của họ |
-| `server/` | (v8.17) **Chạy trên server thuê, từ đầu đến cuối**: code 1 = weight gốc trên 45 trận test; code 2 = train lại (train 347 / val 45 / test 45). Hướng dẫn: [`server/README.md`](server/README.md). Nén dữ liệu trên Drive: `notebooks/colab_pack_dataset_v8.24.ipynb` |
+| `server/` | **Luồng YES trên server thuê, 2 code, đều là code của tác giả SoccerNarrate, chưa cải tiến:** code 1 `run_test45_pretrained.sh` (weight gốc trên 45 trận test); code 2 `run_retrain_split.sh` (train lại từ đầu, chia train 347 / val 45 / test 45). Hướng dẫn: [`server/README.md`](server/README.md) |
+| `baseline_yes/` | Các bước dùng chung quanh script của tác giả: chọn trận, theo dõi / chạy lại hiệp dở, tóm tắt; và cách chạy cũ trên Colab / Modal / VM (bên dưới) |
+| `sn_common/` | (v8.25) Phần dùng chung, chép từ `yes_flow/` để `paper/` chạy độc lập: danh sách trận (`lists/`), bản vá tương thích transformers 4.57.1, đọc `.vtt` |
+| `.gitattributes` | File `.sh` luôn xuống dòng kiểu LF, kể cả khi lấy code trên Windows |
+
+Nén dữ liệu trên Drive cho server: `notebooks/colab_pack_dataset_v8.25.ipynb` (người làm paper chạy).
 
 ## baseline_yes: chạy SoccerNarrate-7B gốc
 
@@ -13,7 +20,7 @@ Mình chỉ thêm những phần bao quanh script của họ, **không đổi k�
 
 | Thêm | Vì sao |
 |---|---|
-| `sn_compat.py` (+ `yes_flow/sn_compat.py`) | Code công bố của họ **không chạy được với các phiên bản transformers ghi trong repo của họ** (4.51.3 / 4.52.4). Dùng transformers **4.57.1**, đúng phiên bản đã lưu checkpoint, và trước khi chạy script của họ thì bổ sung 4 chỗ tương thích (chi tiết trong file). Không sửa dòng nào trong code của họ, và không đổi phép tính của model |
+| `sn_compat.py` (+ `sn_common/sn_compat.py`) | Code công bố của họ **không chạy được với các phiên bản transformers ghi trong repo của họ** (4.51.3 / 4.52.4). Dùng transformers **4.57.1**, đúng phiên bản đã lưu checkpoint, và trước khi chạy script của họ thì bổ sung 4 chỗ tương thích (chi tiết trong file). Không sửa dòng nào trong code của họ, và không đổi phép tính của model |
 | `prepare_split.py` | Chọn trận. Script của họ chạy mọi trận có trong `--annos_root`, nên ở đây tạo một cây thư mục rỗng, mỗi trận một thư mục |
 | tmux + `--num_shards/--shard_id` (tùy chọn có sẵn của họ) | Chạy N tiến trình trên GPU B300 |
 | `--quiet` (tùy chọn của họ) | Không in chữ mỗi giây ra log. Kết quả không đổi |
@@ -29,7 +36,7 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Chạy trên Colab A100 (v8.16): `notebooks/colab_sn_test45_v8.24.ipynb`
+### Chạy trên Colab A100 (v8.16): `notebooks/colab_sn_test45_v8.25.ipynb`
 
 Notebook làm đúng theo README của repo gốc:
 1. clone `SoccerNarrate`;
@@ -54,7 +61,7 @@ Video đọc **thẳng từ Drive mount**, không chép. Kết quả ghi lên Dr
 **Có cần chia tập không?** Không có bước chia train / valid / test nào: không train, chỉ chạy checkpoint của họ trên 45 trận test. Nhưng script `baseline_infer.py` của họ cần biết **trận nào thuộc tập test**:
 - README truyền `--annos_root /path/to/SoccerNet/asr/annos/test`. Script **chỉ đọc tên các thư mục con** `<giải>_<mùa>/<trận>/` trong đó, không đọc file bên trong.
 - Thư mục `asr/annos/test` của họ **không được công bố**. Trên Hugging Face chỉ có `sft/` và `dpo/`.
-- Vì vậy cell 5 tạo lại đúng các thư mục đó (rỗng), từ danh sách 45 trận test đọc ra từ `sft/soccernet_test_with_seeks.jsonl` của họ (`yes_flow/lists/snarr_eval_45.txt`).
+- Vì vậy cell 5 tạo lại đúng các thư mục đó (rỗng), từ danh sách 45 trận test đọc ra từ `sft/soccernet_test_with_seeks.jsonl` của họ (`paper/sn_common/lists/snarr_eval_45.txt`).
 - Không có `--annos_root` thì script của họ chạy **mọi** video trong `--video_root`, tức cả 500 trận.
 
 **Vì sao đọc thẳng từ Drive được:**

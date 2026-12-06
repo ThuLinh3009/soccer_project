@@ -42,7 +42,7 @@ for round in $(seq 1 "$ROUNDS"); do
   pids=()
   for i in $(seq 0 $((NPROC - 1))); do
     ( cd "$SN_REPO" && CUDA_VISIBLE_DEVICES=$((i % NGPU)) PYTHONBREAKPOINT=0 HF_HUB_OFFLINE=1 FPS_MAX_FRAMES=64 \
-        PYTHONIOENCODING=utf-8 PYTHONPATH="$REPO_DIR" \
+        PYTHONIOENCODING=utf-8 PYTHONPATH="$REPO_DIR/paper" \
         "$PY" "$REPO_DIR/paper/baseline_yes/sn_compat.py" streaming-vlm/streaming_vlm/inference/baseline_infer.py \
         --model_path "$MODEL_PATH" --annos_root "$ANNOS" --video_root "$VIDEO_ROOT" --output_root "$OUT" \
         --num_shards "$NPROC" --shard_id "$i" $INFER_ARGS 2>&1 | grep --line-buffered -v -i warn \

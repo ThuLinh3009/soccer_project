@@ -18,6 +18,6 @@ export JUDGE_WORKERS=${JUDGE_WORKERS:-16}                   # parallel calls to 
 #   export QWEN_API_URL=https://openrouter.ai/api/v1/chat/completions
 #   export QWEN_MODEL=qwen/qwen3-235b-a22b-2507
 #   read -s QWEN_API_KEY; export QWEN_API_KEY
-# yes_flow/sn_compat.py applied in every Python process of their code (compat_site/sitecustomize.py)
-export COMPAT_PATH="$REPO_DIR/paper/server/compat_site:$REPO_DIR:$SN_REPO/streaming-vlm/streaming_vlm"
+# paper/sn_common/sn_compat.py applied in every Python process of their code (compat_site/sitecustomize.py)
+export COMPAT_PATH="$REPO_DIR/paper/server/compat_site:$REPO_DIR/paper:$SN_REPO/streaming-vlm/streaming_vlm"
 export HF_HUB_ENABLE_HF_TRANSFER=1

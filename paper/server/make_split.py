@@ -1,9 +1,9 @@
 """Train / val / test split for retraining SoccerNarrate (v8.17), and the matching training files.
 
-The split (same games for everybody, written once into yes_flow/lists/ and committed):
-    test   45 games  yes_flow/lists/snarr_eval_45.txt   SoccerNarrate's own test set, unchanged
-    val    45 games  yes_flow/lists/split3_val45.txt     taken out of SoccerNarrate's training games
-    train 347 games  yes_flow/lists/split3_train.txt     the other training games
+The split (same games for everybody, written once into paper/sn_common/lists/ and committed):
+    test   45 games  paper/sn_common/lists/snarr_eval_45.txt   SoccerNarrate's own test set, unchanged
+    val    45 games  paper/sn_common/lists/split3_val45.txt     taken out of SoccerNarrate's training games
+    train 347 games  paper/sn_common/lists/split3_train.txt     the other training games
 The val games are drawn with a fixed seed, league by league in proportion to the number of training games of each
 league (so val has the same mix of leagues as train).
 
@@ -25,8 +25,8 @@ import sys
 from argparse import ArgumentParser
 from collections import Counter
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from yes_flow import games as G  # noqa: E402
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # paper/ (v8.25)
+from sn_common import games as G  # noqa: E402
 
 LISTS = os.path.join(os.path.dirname(os.path.abspath(G.__file__)), "lists")
 VAL_FILE = os.path.join(LISTS, "split3_val45.txt")
@@ -162,7 +162,7 @@ def cmd_data(a):
 if __name__ == "__main__":
     p = ArgumentParser(description="train/val/test split for retraining SoccerNarrate")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("lists", help="write yes_flow/lists/split3_{val45,train}.txt")
+    s = sub.add_parser("lists", help="write paper/sn_common/lists/split3_{val45,train}.txt")
     s.add_argument("--n_val", type=int, default=45)
     s.add_argument("--seed", type=int, default=2026)
     s = sub.add_parser("data", help="cut SoccerNarrate-Data into train / val files")

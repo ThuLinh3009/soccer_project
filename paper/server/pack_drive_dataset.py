@@ -36,9 +36,9 @@ import time
 import zipfile
 from argparse import ArgumentParser
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # paper/ (v8.25)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from yes_flow import games as G  # noqa: E402
+from sn_common import games as G  # noqa: E402
 
 LISTS = os.path.join(os.path.dirname(os.path.abspath(G.__file__)), "lists")
 SETS = {"test45": os.path.join(LISTS, "snarr_eval_45.txt"),

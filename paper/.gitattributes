@@ -1,0 +1,3 @@
+# (v8.25) shell scripts always with LF line ends, also in a Windows checkout or a zip made from one:
+# with CRLF, bash stops at "set -euo pipefail" (pipefail: invalid option name)
+*.sh text eol=lf

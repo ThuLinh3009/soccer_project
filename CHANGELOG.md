@@ -3,6 +3,27 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.25 (2026-12-06)
+Gom toàn bộ code của paper vào `paper/`, và viết hướng dẫn chạy cho người chạy server.
+
+- **`paper/` chạy độc lập:** 2 code của luồng YES (code 1: weight gốc trên 45 trận test; code 2: train lại, train 347 / val 45 / test 45; đều là code của tác giả, chưa cải tiến) không còn import gì ngoài `paper/`.
+  - Thư mục mới `paper/sn_common/`, chép từ `yes_flow/`: `games.py`, `sn_compat.py`, `vtt.py`, `media.py` (`video_seconds`), và `lists/` (`snarr_eval_45`, `snarr_train`, `split3_val45`, `split3_train`). Sửa `yes_flow/` từ nay không làm đổi code của paper.
+  - `paper/server/*`, `paper/baseline_yes/{prepare_split,status,summarize,sn_compat}.py`, `compat_site/sitecustomize.py`, `config.sh` (`COMPAT_PATH`), `infer_and_eval.sh` (`PYTHONPATH`) đọc từ `paper/sn_common`.
+  - `modal_app.py` và `run_eval.sh` (cách chạy cũ) giữ nguyên.
+- **Hướng dẫn mới** `paper/server/README.md`, viết cho người chạy server: hai code là gì, server cần gì, lấy code, chép zip từ Drive bằng rclone (cả trường hợp thư mục được chia sẻ), **gắn API giám khảo Qwen3** (OpenRouter, kiểm tra bằng `check_judge.py`), **gắn mã Hugging Face** (khi nào cần: chỉ kho video `SoccerNet/SoccerNet_raw_HQ` bắt buộc token đã được SoccerNet duyệt; weight, StreamingVLM, SoccerNarrate-Data đều public), chạy bằng tmux, các bước script in ra, thời gian, theo dõi, kết quả, gửi lại kết quả, bảng lỗi thường gặp, nội dung `paper/`.
+- `paper/README.md`: trỏ tới hướng dẫn, bảng thư mục mới.
+- `paper/.gitattributes`: file `.sh` luôn xuống dòng LF. Với CRLF (lấy code trên Windows rồi nén gửi đi), bash dừng ngay ở `set -euo pipefail`. Lỗi này đã gặp khi thử ở máy local.
+- **Kế hoạch nén trên Drive không đổi:** các danh sách trong `sn_common/lists/` giống từng byte bản cũ (cả trong git), nên tổng dung lượng của 3 file zip giữ nguyên. Notebook nén đang chạy trên Colab, nếu lấy code mới, vẫn gửi tiếp file dở. Dòng chú thích do `make_split.py lists` ghi được giữ nguyên chữ vì lý do này.
+- **Đã kiểm tra lại sau khi chuyển:**
+  - mọi script `--help` chạy;
+  - `make_split.py lists` cho lại đúng các danh sách cũ;
+  - `make_split.py data` cho 3 file train / val / DPO giống từng byte bản trước;
+  - `fetch_data.py` giải nén đúng;
+  - kế hoạch nén giống từng byte;
+  - trong Linux container: toàn bộ quy trình suy luận → chấm (giám khảo giả lỗi 30%) → bảng chạy đến `DONE`, 7/7 cửa sổ được chấm;
+  - bản vá tương thích qua `sitecustomize` được nạp (tắt bằng `SN_COMPAT=0` thì không), và code suy luận của tác giả import được.
+- Đổi tên các notebook sang `_v8.25`.
+
 ## v8.24 (2026-12-06)
 Rà soát lại 2 code chạy trên server; sửa phần chấm bằng giám khảo Qwen3.
 

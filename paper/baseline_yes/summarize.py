@@ -20,9 +20,9 @@ import statistics
 import sys
 from argparse import ArgumentParser
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from yes_flow import games as G  # noqa: E402
-from yes_flow.vtt import read_vtt  # noqa: E402
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # paper/ (v8.25)
+from sn_common import games as G  # noqa: E402
+from sn_common.vtt import read_vtt  # noqa: E402
 
 
 def goal_times(labels_root, game):
