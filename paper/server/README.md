@@ -24,7 +24,7 @@ Cả hai đều chạy lại được bất cứ lúc nào: bước nào xong r�
 
 ```bash
 git clone https://github.com/ThuLinh3009/soccer_project.git
-cd soccer_project/soccernet-caption-deltalab    # hoặc thư mục gốc của repo, nơi có paper/ và yes_flow/
+cd soccer_project                                # thư mục gốc của repo, nơi có paper/ và yes_flow/
 ```
 
 ## 3. Lấy dữ liệu (chọn một cách)
