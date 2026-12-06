@@ -5,7 +5,7 @@ Code và kết quả phục vụ bài báo. Mỗi thí nghiệm nằm trong mộ
 | Thư mục | Nội dung |
 |---|---|
 | `baseline_yes/` | **Chỉ luồng YES, chạy đúng như repo SoccerNarrate công bố** (mốc so sánh R0). Gọi nguyên script `baseline_infer.py` của họ, cài đặt mặc định, không sửa code của họ |
-| `server/` | (v8.17) **Chạy trên server thuê, từ đầu đến cuối**: code 1 = weight gốc trên 45 trận test; code 2 = train lại (train 347 / val 45 / test 45). Hướng dẫn: [`server/README.md`](server/README.md). Nén dữ liệu trên Drive: `notebooks/colab_pack_dataset_v8.18.ipynb` |
+| `server/` | (v8.17) **Chạy trên server thuê, từ đầu đến cuối**: code 1 = weight gốc trên 45 trận test; code 2 = train lại (train 347 / val 45 / test 45). Hướng dẫn: [`server/README.md`](server/README.md). Nén dữ liệu trên Drive: `notebooks/colab_pack_dataset_v8.19.ipynb` |
 
 ## baseline_yes: chạy SoccerNarrate-7B gốc
 
@@ -29,7 +29,7 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Chạy trên Colab A100 (v8.16): `notebooks/colab_sn_test45_v8.18.ipynb`
+### Chạy trên Colab A100 (v8.16): `notebooks/colab_sn_test45_v8.19.ipynb`
 
 Notebook làm đúng theo README của repo gốc:
 1. clone `SoccerNarrate`;

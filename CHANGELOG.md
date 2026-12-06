@@ -3,6 +3,16 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.19 (2026-12-06)
+Mỗi code đi với một bộ dữ liệu: **bản full, không chia → code 1**; **bản chia train / val / test → code 2**. Ghi rõ cả hai đều không phải bản cải tiến.
+
+- **Code 1** (`run_test45_pretrained.sh`, weight gốc trên 45 trận test) dùng **bản zip full, không chia** (`zips_full/SoccerNet_full_partNN.zip`). Code tự chọn 45 trận test theo danh sách của tác giả.
+- **Code 2** (`run_retrain_split.sh`, train lại) dùng **bản zip chia** (`zips/`: labels, test45, val45, train). Code, dữ liệu và siêu tham số là của tác giả, chỉ đổi cách chia: tác giả gộp train + valid và theo dõi loss trên test; ở đây giữ riêng 45 trận val.
+- `fetch_data.py`: với bản full, **chỉ giải nén các trận cần** (code 1: 45 trận, khoảng 92 GB, thay vì toàn bộ khoảng 995 GB). Dùng `zipfile` (kiểm tra CRC khi giải nén); file đã có và cùng kích thước thì bỏ qua.
+  - Đã thử trên bản zip full giả lập gồm 439 trận: chỉ 45 trận test được giải nén.
+- `paper/server/README.md`, phần đầu hai file `.sh` và notebook đóng gói: ghi rõ bộ zip nào dùng cho code nào, và dung lượng ổ đĩa cho code 1 khi dùng bản full (khoảng 1,2 TB). Sửa đường dẫn `cd soccer_project` (thư mục gốc của repo).
+- Đổi tên các notebook sang `_v8.19`.
+
 ## v8.18 (2026-12-06)
 Thêm **bản nén full, không chia split**.
 

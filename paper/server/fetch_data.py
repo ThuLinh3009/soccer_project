@@ -33,15 +33,39 @@ def missing(video_root, games):
     return [(g, n) for g in games for n in NEEDED if not os.path.isfile(os.path.join(video_root, g, n))]
 
 
-def from_zips(zip_dir, video_root, sets, verify):
+def from_full_zips(zips, dest, games):
+    """(v8.19) Full-data zips (pack_drive_dataset.py --mode full, all games, no split): only the files of the games
+    needed are extracted (code 1 needs 45 of about 500 games: about 92 GB, not 1 TB on disk). Files already there
+    with the same size are skipped. zipfile checks the CRC of every file it extracts."""
+    import zipfile
+    want = set(games)
+    for z in zips:
+        n = 0
+        with zipfile.ZipFile(z) as zf:
+            for m in zf.infolist():
+                parts = m.filename.split("/")
+                if len(parts) < 5 or "/".join(parts[1:4]) not in want or m.is_dir():
+                    continue
+                target = os.path.join(dest, *parts)
+                if os.path.isfile(target) and os.path.getsize(target) == m.file_size:
+                    continue
+                zf.extract(m, dest)
+                n += 1
+        print(f"{os.path.basename(z)}: {n} files of the needed games extracted", flush=True)
+    return len(zips)
+
+
+def from_zips(zip_dir, video_root, sets, verify, games):
+    if os.path.basename(os.path.normpath(video_root)) != "SoccerNet":
+        raise SystemExit("with zips, --video_root must end with /SoccerNet (the folder name inside the zips)")
+    dest = os.path.dirname(os.path.normpath(video_root))  # the zips hold SoccerNet/<league>/...
     zips = sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_labels.zip")))
     for s in sets:
         zips += sorted(glob.glob(os.path.join(zip_dir, f"SoccerNet_{s}_part*.zip")))
-    if len(zips) <= 1:  # (v8.18) no split zips: the full-data zips (pack_drive_dataset.py --mode full), all of them
-        zips += sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_full_part*.zip")))
-    dest = os.path.dirname(os.path.normpath(video_root))  # the zips hold SoccerNet/<league>/...
-    if os.path.basename(os.path.normpath(video_root)) != "SoccerNet":
-        raise SystemExit("with zips, --video_root must end with /SoccerNet (the folder name inside the zips)")
+    if len(zips) <= 1:  # no split zips: the full-data zips (pack_drive_dataset.py --mode full)
+        full = sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_full_part*.zip")))
+        if full:
+            return from_full_zips(full, dest, games)
     marks = os.path.join(video_root, ".unzipped")
     os.makedirs(marks, exist_ok=True)
     for z in zips:
@@ -83,7 +107,7 @@ def main(a):
     todo = missing(a.video_root, games)
     print(f"sets {' '.join(a.sets)}: {len(games)} games; {len(todo)} files missing under {a.video_root}")
     if todo:
-        n = from_zips(a.zip_dir, a.video_root, a.sets, a.verify) if a.zip_dir and os.path.isdir(a.zip_dir) else 0
+        n = from_zips(a.zip_dir, a.video_root, a.sets, a.verify, games) if a.zip_dir and os.path.isdir(a.zip_dir) else 0
         if n == 0:
             from_hf(a.video_root, games)
     todo = missing(a.video_root, games)

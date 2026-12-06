@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # CODE 1 (v8.17): SoccerNarrate-7B as released (weights from Hugging Face, their code and settings unchanged) on the
 # 45 SoccerNarrate test games, from an empty server to the metrics of Table 2 of their paper.
+# Not an improvement: a reproduction of their result. Data: the full-data zips, not split (pack_drive_dataset.py
+# --mode full, copied to $ZIP_DIR): their test list picks the 45 games, and only those are extracted (v8.19).
 #
-#   cd soccernet-caption-deltalab
+#   cd soccer_project                                   # the repository folder
 #   export QWEN_API_URL=https://openrouter.ai/api/v1/chat/completions QWEN_MODEL=qwen/qwen3-235b-a22b-2507
 #   read -s QWEN_API_KEY; export QWEN_API_KEY          # typed, never written in a file
 #   SMOKE=1 bash paper/server/run_test45_pretrained.sh  # 10 min check: 1 game, 2 halves x 5 min
@@ -10,7 +12,7 @@
 #
 # Steps (each one is skipped when already done, so after any stop just run the same command again):
 #   1. environment (paper/server/setup_env.sh infer)
-#   2. videos + labels of the 45 games (zips in $ZIP_DIR, else Hugging Face with HF_TOKEN)
+#   2. videos + labels of the 45 games (zips in $ZIP_DIR: full-data or split ones; else Hugging Face with HF_TOKEN)
 #   3. weights JiaZihan1/SoccerNarrate-7B -> $WEIGHTS_DIR/SoccerNarrate-7B
 #   4. inference on all GPUs, judge, table (paper/server/infer_and_eval.sh)
 # Results: $WORK/test45_pretrained/

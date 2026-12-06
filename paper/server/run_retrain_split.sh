@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # CODE 2 (v8.17): retrain SoccerNarrate with their published code on a train / val / test split, then the same test
 # and metrics as code 1. From an empty server to the metrics table.
+# Not an improvement: the same code, data and settings as theirs; only the split differs (they train on train + valid
+# and watch the loss on the test file; here 45 val games are held out). Data: the split zips (pack_drive_dataset.py
+# --mode split: SoccerNet_labels / _test45_ / _val45_ / _train_ parts) in $ZIP_DIR.
 #
 #   split (paper/server/make_split.py, lists in yes_flow/lists/, fixed for everybody):
 #     test   45 games  their test set, unchanged (snarr_eval_45.txt)            -> same numbers as code 1 and the paper
@@ -17,7 +20,7 @@
 #   number of GPUs the SFT accumulation is set to 128 / GPUs (their script reads GRADIENT_ACCUMULATION_STEPS); their
 #   dpo.sh has 16 written in it, so the DPO batch is GPUs x 16 (= theirs only with 8 GPUs).
 #
-#   cd soccernet-caption-deltalab
+#   cd soccer_project                                   # the repository folder
 #   export QWEN_API_URL=https://openrouter.ai/api/v1/chat/completions QWEN_MODEL=qwen/qwen3-235b-a22b-2507
 #   read -s QWEN_API_KEY; export QWEN_API_KEY
 #   SMOKE=1 bash paper/server/run_retrain_split.sh   # check of every step: 64 SFT samples, 256 DPO pairs, 2x5 min test

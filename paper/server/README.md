@@ -1,4 +1,4 @@
-# Chạy SoccerNarrate trên server thuê (v8.17)
+# Chạy SoccerNarrate trên server thuê (v8.19)
 
 Thư mục này có 2 file code, mỗi file chạy từ đầu đến cuối: dựng môi trường, lấy dữ liệu, chạy model, chấm bằng giám khảo Qwen3 và ra bảng metric.
 
@@ -7,6 +7,17 @@ Thư mục này có 2 file code, mỗi file chạy từ đầu đến cuối: d�
 | `run_test45_pretrained.sh` (**code 1**) | Lấy weight `JiaZihan1/SoccerNarrate-7B` có sẵn trên Hugging Face, chạy code của tác giả **không sửa gì** trên **45 trận test** (90 hiệp) | `.vtt` bình luận, điểm của giám khảo, `metrics.md` đặt cạnh số trong Table 2 của paper |
 | `run_retrain_split.sh` (**code 2**) | **Train lại từ đầu** bằng code của tác giả (SFT rồi DPO), chia **train 347 / val 45 / test 45 trận**, rồi test và chấm giống code 1 | checkpoint, `.vtt`, điểm, `metrics.md` so 3 dòng: paper, weight gốc, bản train lại |
 
+**Cả hai đều KHÔNG phải bản cải tiến.** Code, siêu tham số và cách chấm đều là của tác giả.
+- Code 1 tái lập kết quả của họ bằng weight họ công bố.
+- Code 2 train lại bằng chính code đó và chỉ đổi **cách chia dữ liệu**. Tác giả gộp train + valid để train và theo dõi loss trên tập test; ở đây giữ riêng 45 trận val. Mục đích là so hai cách chia trên cùng 45 trận test.
+
+Mỗi code đi với một bộ zip riêng:
+
+| Code | Bộ dữ liệu zip | Vì sao |
+|---|---|---|
+| Code 1 | **bản full, không chia** (`zips_full/SoccerNet_full_partNN.zip`) | Code của họ tự chọn trận cần chạy (danh sách 45 trận test của họ), nên dữ liệu không cần chia sẵn; script chỉ giải nén 45 trận đó |
+| Code 2 | **bản chia** train / val / test (`zips/`) | Train cần đúng 3 tập train 347 / val 45 / test 45 |
+
 Cả hai đều chạy lại được bất cứ lúc nào: bước nào xong rồi thì bỏ qua, hiệp nào đang chạy dở thì chạy lại từ 0 s.
 
 ## 1. Server cần gì
@@ -14,7 +25,7 @@ Cả hai đều chạy lại được bất cứ lúc nào: bước nào xong r�
 | | Code 1 | Code 2 |
 |---|---|---|
 | GPU | NVIDIA ≥ 40 GB (H100 / A100 80 GB / B200 / B300), 1 card trở lên | **8 GPU** 80 GB như README của tác giả (chạy được với 1, 2 hoặc 4 GPU, xem mục 5) |
-| Ổ đĩa (mặc định `/data`) | khoảng 150 GB | khoảng **1,5 TB** (870 GB video, 3 weight × 17 GB, mỗi checkpoint train khoảng 100 GB) |
+| Ổ đĩa (mặc định `/data`) | khoảng **1,2 TB** nếu dùng bản zip full (khoảng 995 GB file zip, rồi khoảng 92 GB video test được giải nén ra); khoảng 150 GB nếu tải từ Hugging Face | khoảng **1,5 TB** (870 GB video, 3 weight × 17 GB, mỗi checkpoint train khoảng 100 GB) |
 | Hệ điều hành | Linux, có driver NVIDIA, `sudo` để cài git / ffmpeg / unzip | như code 1 |
 | Mạng | Hugging Face, GitHub, PyPI, API của giám khảo | như code 1 |
 
@@ -31,18 +42,22 @@ cd soccer_project                                # thư mục gốc của repo, 
 
 Video SoccerNet thuộc **NDA**: người chạy server phải là người đã được SoccerNet duyệt.
 
-**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.18.ipynb` tạo), chép về `/data/zips`:
+**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.19.ipynb` tạo), chép về `/data/zips`.
+
+Trước hết cài rclone, rồi chạy `rclone config` để tạo một remote tên `gdrive` (Google Drive của người được chia sẻ thư mục). Nếu thư mục được chia sẻ cho bạn mà không nằm trong Drive của bạn, thêm `--drive-shared-with-me` vào các lệnh dưới.
+
 ```bash
-# cài rclone, rồi `rclone config` một remote tên gdrive (Google Drive của người được chia sẻ thư mục zips)
+# CODE 1: bản full, không chia (MODE = "full" trong notebook)
+rclone copy gdrive:soccer_project/zips_full /data/zips --progress --transfers 4
+
+# CODE 2: bản chia train / val / test (MODE = "split" trong notebook)
 rclone copy gdrive:soccer_project/zips /data/zips --progress --transfers 4
-# nếu thư mục được chia sẻ cho bạn (không nằm trong Drive của bạn): thêm --drive-shared-with-me
 ```
-- Code 1 chỉ cần `SoccerNet_labels.zip` và `SoccerNet_test45_part*.zip`.
-- Code 2 cần tất cả các file zip.
 - Script tự giải nén vào `/data/SoccerNet/...` khi chạy.
-- (v8.18) **Bản full không chia** (`soccer_project/zips_full/SoccerNet_full_partNN.zip`, toàn bộ trận trên Drive, khoảng 995 GB) cũng dùng được:
-  - `rclone copy gdrive:soccer_project/zips_full /data/zips --progress --transfers 4`;
-  - khi không có zip theo split, script giải nén toàn bộ các file `SoccerNet_full_*` rồi tự lấy đúng các trận cần.
+- Với bản full, script **chỉ giải nén các trận cần**: 45 trận test của code 1, khoảng 92 GB.
+  - Tuy vậy vẫn phải chép về đủ các file zip, vì 45 trận test nằm rải trong gần như mọi file.
+- Với bản chia, code 2 cần tất cả các file zip; nếu chỉ chạy code 1 thì `SoccerNet_labels.zip` và `SoccerNet_test45_part*.zip` là đủ.
+- Nếu `/data/zips` có cả hai bộ, script ưu tiên bộ chia. Hai bộ chứa cùng các file video, nên kết quả không đổi.
 
 **Cách B: tải thẳng từ Hugging Face** bằng token của tài khoản đã được SoccerNet duyệt. Không cần file zip, thường nhanh hơn:
 ```bash
