@@ -1,5 +1,6 @@
 """Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server. Runs on Colab.
-(v8.17 split zips in 40 GB parts; v8.18 --mode full; v8.20 resume check; v8.21 one zip per set, sent by the Drive API)
+(v8.17 split zips in 40 GB parts; v8.18 --mode full; v8.20 resume check; v8.21 one zip per set, sent by the Drive API;
+ v8.22 --mode full leaves out hidden folders such as .cache/huggingface)
 
 Input (what notebooks/colab_download_720p wrote on Drive):
     <src>/<league>/<season>/<match>/{1_720p.mkv, 2_720p.mkv, Labels-v2.json, Labels-caption.json}
@@ -107,10 +108,11 @@ def plan_full(src, part_gb):
     *.part, left out), whole games per part, in name order."""
     games = sorted(os.path.relpath(d, src).replace(os.sep, "/")
                    for d in (os.path.join(src, a, b, c) for a in sorted(os.listdir(src))
-                             if os.path.isdir(os.path.join(src, a))
+                             if os.path.isdir(os.path.join(src, a)) and not a.startswith(".")
                              for b in sorted(os.listdir(os.path.join(src, a))) if os.path.isdir(os.path.join(src, a, b))
-                             for c in sorted(os.listdir(os.path.join(src, a, b))))
-                   if os.path.isdir(d))
+                             and not b.startswith(".")
+                             for c in sorted(os.listdir(os.path.join(src, a, b))) if not c.startswith("."))
+                   if os.path.isdir(d))  # (v8.22) hidden folders left out: .cache/huggingface of the downloads
     parts, problems, cur, cur_bytes, k = {}, [], [], 0, 1
     for g in games:
         names = sorted(n for n in os.listdir(os.path.join(src, g))

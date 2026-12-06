@@ -42,7 +42,7 @@ cd soccer_project                                # thư mục gốc của repo, 
 
 Video SoccerNet thuộc **NDA**: người chạy server phải là người đã được SoccerNet duyệt.
 
-**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.21.ipynb` tạo), chép về `/data/zips`.
+**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.22.ipynb` tạo), chép về `/data/zips`.
 
 Trước hết cài rclone, rồi chạy `rclone config` để tạo một remote tên `gdrive` (Google Drive của người được chia sẻ thư mục). Nếu thư mục được chia sẻ cho bạn mà không nằm trong Drive của bạn, thêm `--drive-shared-with-me` vào các lệnh dưới.
 

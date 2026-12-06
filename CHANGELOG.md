@@ -3,6 +3,15 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.22 (2026-12-06)
+Sửa bản full (`MODE = "full"`): bỏ qua các thư mục ẩn.
+
+- **Lỗi:** lần chạy đầu trên Colab đếm 502 "thư mục trận", trong đó có 2 thư mục bộ đệm tải về của Hugging Face (`.cache/huggingface/download`, `.cache/huggingface/trees`), không phải trận đấu. Các file trong đó sẽ bị đưa vào `SoccerNet_full.zip`.
+- **Sửa:** `pack_drive_dataset.py --mode full` bỏ qua thư mục có tên bắt đầu bằng dấu chấm, ở mọi cấp (giải / mùa / trận). Bản full còn 500 trận. Bản chia không bị ảnh hưởng, vì chỉ lấy các trận trong 3 danh sách.
+- Đã thử trên Drive giả lập có thư mục `.cache/huggingface/...`: không còn file nào của `.cache` trong kế hoạch.
+- Kế hoạch đổi, nên file đang gửi dở của lần chạy trước sẽ được gửi lại từ đầu (script nhận ra tổng dung lượng khác).
+- Đổi tên các notebook sang `_v8.22`.
+
 ## v8.21 (2026-12-06)
 Nén **mỗi tập thành đúng một file zip**, theo yêu cầu: bản chia = 3 file train / val / test, bản full = 1 file. Không còn các file chia phần 40 GB.
 
