@@ -28,6 +28,7 @@ def row(path, name=None):
             "P_class": pct(m["temporal_precision"]), "P_all": pct(o["temporal_precision"]),
             "F1_class": pct(m["temporal_f1"]), "F1_all": pct(o["temporal_f1"]),
             "events": o["total_events"], "judged_windows": d["config"].get("done_samples"),
+            "total_windows": d["config"].get("total_samples"),
             "judge_errors": d["config"].get("error_samples"), "judge_model": d["config"].get("judge_model"),
             "faithfulness_precision_all": pct(o["faithfulness_precision"]),
             "false_positive_rate_all": pct(o["false_positive_rate"])}
@@ -42,8 +43,12 @@ def table(rows):
 def main(a):
     rows = [row(p, n) for p, n in zip(a.summary, (a.name or []) + [None] * len(a.summary))]
     text = table([PAPER] + rows)
-    extra = "".join(f"\n{r['model']}: {r['events']} events, {r['judged_windows']} windows judged "
-                    f"({r['judge_errors']} errors) by {r['judge_model']}" for r in rows)
+    extra = "".join(f"\n{r['model']}: {r['events']} events, {r['judged_windows']} of {r['total_windows']} windows "
+                    f"judged by {r['judge_model']}"
+                    + ("" if r["judged_windows"] == r["total_windows"] and not r["judge_errors"] else
+                       f"  WARNING: NOT ALL WINDOWS JUDGED ({r['judge_errors']} API errors in the last run): the "
+                       "numbers are on a part of the test set; run the same command again")
+                    for r in rows)
     print(text + extra)
     if a.out:
         os.makedirs(a.out, exist_ok=True)

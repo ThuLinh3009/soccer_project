@@ -3,6 +3,23 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.24 (2026-12-06)
+Rà soát lại 2 code chạy trên server; sửa phần chấm bằng giám khảo Qwen3.
+
+- **Lỗi tiềm ẩn:** khi một lần gọi API giám khảo vẫn lỗi sau 3 lần thử (của tác giả), script chấm của họ in `[judge_error]`, **bỏ qua cửa sổ đó** và tính metric trên phần còn lại. Nếu API bị giới hạn tần suất, Recall / Precision sẽ được tính trên một phần tập test mà không ai biết.
+- **Sửa** (`infer_and_eval.sh`, dùng chung cho code 1 và code 2): chạy lại giám khảo cho đến khi một lượt không còn lỗi, tối đa `JUDGE_ROUNDS=4` lượt. Script của họ giữ các cửa sổ đã chấm trong `.jsonl` và chỉ hỏi lại các cửa sổ còn thiếu, nên không tốn thêm tiền cho phần đã chấm.
+- `paper_table.py`: ghi `x of y windows judged`. Nếu chưa đủ thì thêm `WARNING: NOT ALL WINDOWS JUDGED` vào `metrics.md`.
+- **Đã thử trong Linux container** với một giám khảo giả hay báo lỗi HTTP 500:
+  - 20% lỗi: các lần thử của họ đủ, 7/7 cửa sổ;
+  - 35% lỗi: lượt 1 còn thiếu 1 cửa sổ, lượt 2 chấm bù, 7/7;
+  - 60% lỗi: sau 4 lượt vẫn thiếu 2 cửa sổ, bảng in cảnh báo.
+- **Đã soát, không cần sửa:**
+  - cấu hình ZeRO-3 của tác giả lưu trọng số đầy đủ (`stage3_gather_16bit_weights_on_model_save: true`) và processor vào checkpoint, nên checkpoint SFT dùng được cho DPO và checkpoint DPO dùng được cho suy luận;
+  - đường dẫn video trong dữ liệu DPO (`SoccerNet/videos/...`) được nạp qua `DATASET_PATH`, trỏ tới symlink `data/SoccerNet/videos`;
+  - train không tải gì từ Hugging Face (`HF_HUB_OFFLINE=1` không gây lỗi);
+  - tên biến môi trường của giám khảo (`QWEN_API_URL`, `QWEN_API_KEY`, `QWEN_MODEL`) đúng với script chấm của họ.
+- Đổi tên các notebook sang `_v8.24`.
+
 ## v8.23 (2026-12-06)
 Sửa notebook nén: cell 4 báo `0 zip files ... ALL ZIPS DONE` mà không gửi gì lên Drive.
 

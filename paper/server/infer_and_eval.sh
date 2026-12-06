@@ -63,10 +63,20 @@ echo "== summary (no judge) -> $RUN_DIR/summary"
 echo "== SoccerNarrate-Eval (Qwen3 judge) -> $RUN_DIR/official_eval"
 # JUDGE_DRY_RUN=1 (tests of these scripts only): their --dry-run, no API call, dummy judgements
 if [ "${JUDGE_DRY_RUN:-0}" = 1 ]; then DRY=--dry-run; else DRY=""; "$PY" paper/server/check_judge.py; fi
-( cd "$SN_REPO" && "$PY" eval/llm_as_a_judge/soccernet_vtt_event_mentions.py --infer-root "$OUT" \
-    --labels-root "$VIDEO_ROOT" --window-seconds 30 --stride-seconds 15 --delta-seconds 15 \
-    --num-workers "$JUDGE_WORKERS" --out-dir "$RUN_DIR/official_eval" $DRY ) 2>&1 | tee "$RUN_DIR/logs/judge.log" | tail -5
-"$PY" paper/server/paper_table.py --summary "$RUN_DIR/official_eval/$MODEL_NAME/sliding_window_event_mentions_summary.json" \
+# (v8.24) A judge call that still fails after their 3 tries is left out of the metrics (their script prints
+# [judge_error] and goes on). Their script keeps the judged windows in the .jsonl and only asks for the missing ones
+# when run again, so it is run again until a run has no error (at most JUDGE_ROUNDS times).
+SUMMARY="$RUN_DIR/official_eval/$MODEL_NAME/sliding_window_event_mentions_summary.json"
+for jr in $(seq 1 "${JUDGE_ROUNDS:-4}"); do
+  ( cd "$SN_REPO" && "$PY" eval/llm_as_a_judge/soccernet_vtt_event_mentions.py --infer-root "$OUT" \
+      --labels-root "$VIDEO_ROOT" --window-seconds 30 --stride-seconds 15 --delta-seconds 15 \
+      --num-workers "$JUDGE_WORKERS" --out-dir "$RUN_DIR/official_eval" $DRY ) 2>&1 | tee -a "$RUN_DIR/logs/judge.log" | tail -5
+  errs=$("$PY" -c "import json,sys; c=json.load(open(sys.argv[1]))['config']; print(c['error_samples'])" "$SUMMARY")
+  [ "$errs" = 0 ] && break
+  echo "   judge round $jr: $errs windows not judged (API errors, see logs/judge.log); asking again for those only"
+  sleep "${JUDGE_RETRY_WAIT:-60}"
+done
+"$PY" paper/server/paper_table.py --summary "$SUMMARY" \
   --name "$MODEL_NAME$TAG" --out "$RUN_DIR"
 [ "$SMOKE" = 1 ] && echo "(smoke test: 5 min of 2 halves scored against the labels of the full halves, so the numbers are low; only the pipeline is checked)"
 echo "DONE: $RUN_DIR"

@@ -1,4 +1,4 @@
-# Chạy SoccerNarrate trên server thuê (v8.21)
+# Chạy SoccerNarrate trên server thuê (v8.24)
 
 Thư mục này có 2 file code, mỗi file chạy từ đầu đến cuối: dựng môi trường, lấy dữ liệu, chạy model, chấm bằng giám khảo Qwen3 và ra bảng metric.
 
@@ -42,7 +42,7 @@ cd soccer_project                                # thư mục gốc của repo, 
 
 Video SoccerNet thuộc **NDA**: người chạy server phải là người đã được SoccerNet duyệt.
 
-**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.23.ipynb` tạo), chép về `/data/zips`.
+**Cách A: các file zip trên Google Drive** (do `notebooks/colab_pack_dataset_v8.24.ipynb` tạo), chép về `/data/zips`.
 
 Trước hết cài rclone, rồi chạy `rclone config` để tạo một remote tên `gdrive` (Google Drive của người được chia sẻ thư mục). Nếu thư mục được chia sẻ cho bạn mà không nằm trong Drive của bạn, thêm `--drive-shared-with-me` vào các lệnh dưới.
 
@@ -124,6 +124,11 @@ Các cột trong bảng giống Table 2 của paper:
 - "Class" là trung bình 14 lớp sự kiện (`macro_avg`), "Overall" là tính trên tất cả sự kiện (`overall`).
 
 Số của paper: **71,8 / 61,3 | 38,5 / 48,8 | 46,9 / 54,4**.
+
+**Giám khảo chấm đủ chưa:** dòng cuối `metrics.md` ghi `x of y windows judged`.
+- Nếu API lỗi nhiều lần liền (ví dụ bị giới hạn tần suất), script của tác giả bỏ qua cửa sổ đó và tính metric trên phần còn lại.
+- Vì vậy script tự chạy lại giám khảo, tối đa 4 lần, mỗi lần chỉ hỏi các cửa sổ còn thiếu.
+- Nếu vẫn thiếu, dòng cuối có `WARNING: NOT ALL WINDOWS JUDGED`: chạy lại đúng lệnh đó (phần suy luận đã xong sẽ được bỏ qua).
 
 Gửi lại cho người làm paper: `metrics.md`, `metrics.json`, các thư mục `official_eval/` và các file `.vtt`. Tất cả đều nhỏ, vài chục MB.
 
