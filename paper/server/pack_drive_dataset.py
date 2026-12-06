@@ -1,4 +1,4 @@
-"""Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server (v8.17; --mode full v8.18).
+"""Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server (v8.17; --mode full v8.18; resume check v8.20).
 Runs on Colab.
 
 Input (what notebooks/colab_download_720p wrote on Drive):
@@ -140,12 +140,24 @@ def main(a):
                  if any(n.startswith(f"SoccerNet_{s}_") or n in keep.get(s, ()) for s in a.sets)}
     man_path = os.path.join(a.out, "manifest_full.json" if full else "manifest.json")
     manifest = json.load(open(man_path, encoding="utf-8")) if os.path.exists(man_path) else {"done": {}}
+    old_parts = manifest.get("parts", {})
     manifest["parts"] = {n: {"bytes": sum(s for _, _, s in fs), "files": len(fs),
                              "games": sorted({arc.split("/", 1)[1].rsplit("/", 1)[0] for _, arc, _ in fs})}
                          for n, fs in parts.items()}
     total = sum(p["bytes"] for p in manifest["parts"].values())
-    todo = [n for n in parts if not (n in manifest["done"] and os.path.exists(os.path.join(a.out, n)) and
-                                     os.path.getsize(os.path.join(a.out, n)) == manifest["done"][n]["zip_bytes"])]
+    def is_done(n):
+        """(v8.20) finished = on Drive with the recorded size AND the same games as in the plan of this run (a part
+        name can hold other games when --part_gb or the files on Drive changed: then it is made again)."""
+        d = manifest["done"].get(n)
+        z = os.path.join(a.out, n)
+        if not d or not os.path.exists(z) or os.path.getsize(z) != d["zip_bytes"]:
+            return False
+        games = d.get("games") or old_parts.get(n, {}).get("games")  # entries written before v8.20: plan of then
+        return games == manifest["parts"][n]["games"]
+
+    todo = [n for n in parts if not is_done(n)]
+    for n in todo:
+        manifest["done"].pop(n, None)
     print(f"{len(parts)} zip files, {total / GB:.0f} GB in all; finished: {len(parts) - len(todo)}, "
           f"to do: {len(todo)} ({sum(manifest['parts'][n]['bytes'] for n in todo) / GB:.0f} GB)")
     for n in parts:
@@ -157,6 +169,11 @@ def main(a):
               "still zipped)" if full else "these files will not be in the zips"))
         for x in problems[:40]:
             print("  ", x)
+    prefix = "SoccerNet_full_" if full else "SoccerNet_"
+    stale = sorted(f for f in os.listdir(a.out) if f.startswith(prefix) and f.endswith(".zip") and f not in parts
+                   and (full or not f.startswith("SoccerNet_full_")) and (a.sets is None or full))
+    if stale:  # (v8.20) zips of an earlier plan (other --part_gb): not used any more, never deleted by this script
+        print(f"NOT IN THIS PLAN ({len(stale)}), left from an earlier --part_gb; delete them on Drive: {stale}")
     if a.dry_run:
         return
     with open(man_path, "w", encoding="utf-8") as f:
@@ -177,6 +194,7 @@ def main(a):
             raise SystemExit(f"{tmp}: file list or sizes differ from the sources, not renamed; run again")
         os.replace(tmp, os.path.join(a.out, n))
         manifest["done"][n] = {"zip_bytes": os.path.getsize(os.path.join(a.out, n)),
+                               "games": manifest["parts"][n]["games"],
                                "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
         with open(man_path, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=1)

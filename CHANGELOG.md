@@ -3,6 +3,19 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.20 (2026-12-06)
+Sửa cách script nén nhận biết file zip đã xong, sau khi Colab bị ngắt giữa lúc nén `test45_part03`.
+
+- **Lỗi tiềm ẩn:** trước đây một file zip được coi là xong nếu đúng tên và đúng kích thước đã ghi. Nếu đổi `--part_gb` giữa chừng, các file được chia lại nhưng vẫn mang tên cũ, nên một file có thể bị bỏ qua nhầm dù chứa trận khác.
+- **Sửa:** file chỉ được coi là xong khi đúng kích thước **và** đúng danh sách trận của lần chia hiện tại; nếu khác thì làm lại. Danh sách trận được ghi vào `done` trong manifest.
+  - Với manifest cũ (v8.17–v8.19, không có danh sách trận ở `done`), so với kế hoạch đã lưu trong manifest, nên **lần chạy đang dở của người dùng vẫn làm tiếp bình thường** (giữ `PART_GB = 40`).
+- Script in cảnh báo khi trên Drive còn các file zip của lần chia cũ, không thuộc kế hoạch hiện tại. Script không bao giờ tự xóa file.
+- **Đã kiểm tra trên bản giả lập Drive:**
+  - manifest cũ và cùng `part_gb`: 11/11 file được nhận là xong;
+  - đổi `part_gb`: 3 file có cùng danh sách trận được giữ, 5 file train làm lại, 3 file cũ bị báo là không thuộc kế hoạch;
+  - chạy lại lần nữa: tất cả đã xong.
+- Đổi tên các notebook sang `_v8.20`.
+
 ## v8.19 (2026-12-06)
 Mỗi code đi với một bộ dữ liệu: **bản full, không chia → code 1**; **bản chia train / val / test → code 2**. Ghi rõ cả hai đều không phải bản cải tiến.
 
