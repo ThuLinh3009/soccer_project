@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # CODE 1 (v8.17): SoccerNarrate-7B as released (weights from Hugging Face, their code and settings unchanged) on the
 # 45 SoccerNarrate test games, from an empty server to the metrics of Table 2 of their paper.
-# Not an improvement: a reproduction of their result. Data: the full-data zips, not split (pack_drive_dataset.py
-# --mode full, copied to $ZIP_DIR): their test list picks the 45 games, and only those are extracted (v8.19).
+# Not an improvement: a reproduction of their result. Data: the full-data zip, not split (SoccerNet_full.zip, made by
+# pack_drive_dataset.py --mode full, copied to $ZIP_DIR): their test list picks the 45 games, and only those are
+# extracted (v8.19).
 #
 #   cd soccer_project                                   # the repository folder
 #   export QWEN_API_URL=https://openrouter.ai/api/v1/chat/completions QWEN_MODEL=qwen/qwen3-235b-a22b-2507

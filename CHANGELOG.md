@@ -3,6 +3,27 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.21 (2026-12-06)
+Nén **mỗi tập thành đúng một file zip**, theo yêu cầu: bản chia = 3 file train / val / test, bản full = 1 file. Không còn các file chia phần 40 GB.
+
+- **Bản chia** (`MODE = "split"`), thư mục `soccer_project/dataset_split3/`: `SoccerNet_train.zip` (347 trận), `SoccerNet_val.zip` (45 trận), `SoccerNet_test.zip` (45 trận). Mỗi trận có 2 video 720p, `Labels-v2.json` và `Labels-caption.json`; mỗi file zip kèm 3 danh sách split. Không còn `SoccerNet_labels.zip` riêng. Dùng cho code 2.
+- **Bản full** (`MODE = "full"`), thư mục `soccer_project/dataset_full/`: một file `SoccerNet_full.zip` chứa mọi trận trên Drive. Dùng cho code 1.
+- **Cách ghi mới** (`paper/server/drive_zip_upload.py`): file zip được tạo trong lúc gửi và đi thẳng lên Drive bằng API, kiểu tải lên nối tiếp được (resumable upload).
+  - Ghi qua thư mục Drive gắn trên Colab không làm được file 690 GB / 1 TB, vì Colab giữ file trên ổ của nó (khoảng 100–200 GB) trước khi gửi.
+  - Nội dung zip luôn ra **đúng cùng các byte** (ngày giờ cố định), nên khi Colab mất kết nối hoặc chạm giới hạn ngày của Drive, chạy lại sẽ **tiếp tục từ byte cuối Drive đã nhận**, không làm lại từ đầu. Trạng thái nằm ở `soccer_project/dataset_*_state/`.
+  - Drive chỉ tạo file khi nhận đủ, nên trong thư mục không bao giờ có file zip hỏng. Xong mỗi file, script đọc lại kích thước và phần cuối (danh sách mọi file kèm CRC) để so.
+  - Giới hạn 750 GB/ngày: Google cho file đang tải lên khi vượt giới hạn được tải xong, nên script luôn bắt đầu file đầu tiên của lần chạy; các file sau chỉ bắt đầu nếu còn dưới `--budget_gb`.
+  - Định dạng: zip lưu nguyên (không nén), Zip64, UTF-8. Đọc được bằng Python zipfile, `unzip` 6.0 và 7-Zip.
+- `pack_drive_dataset.py`: mặc định mới `--part_gb 0` = một file mỗi tập. `--part_gb N` vẫn làm cách cũ (file chia phần ghi qua thư mục gắn).
+- `fetch_data.py` (server): nhận ra `SoccerNet_test/val/train.zip` và `SoccerNet_full.zip`, vẫn đọc được các file chia phần cũ. Mọi trường hợp đều chỉ giải nén các trận cần, có kiểm tra CRC; bỏ tuỳ chọn `--verify` (không còn cần).
+- Notebook `colab_pack_dataset_v8.21.ipynb`: thêm `auth.authenticate_user()` (để ghi bằng API); chạy script bằng `%run`.
+- **Đã kiểm tra trên máy local:**
+  - zip có file lớn hơn 4 GB: Python zipfile `testzip`, `unzip -t` và `7z t` trong Linux container đều không lỗi; bắt đầu tạo từ bất kỳ byte nào cũng ra đúng các byte của bản đầy đủ;
+  - với một máy chủ Drive giả lập (15% lần gửi bị lỗi 503, đôi khi chỉ nhận một phần chunk): ngắt giữa chừng rồi chạy lại thì gửi tiếp; dừng đúng khi chạm `--budget_gb`; cả 3 file chia và file full trên Drive giả lập trùng từng byte với bản tạo trên máy;
+  - `fetch_data.py` với cả 3 kiểu (3 file chia, 1 file full, file chia phần cũ): code 1 chỉ giải nén 45 trận test, chạy lại thì bỏ qua file đã có.
+- **Chưa thử với Google Drive thật** (cần đăng nhập Google trong Colab). Lần chạy đầu tiên trên Colab chính là phép thử: xem cell 3 và các dòng tiến độ.
+- Đổi tên các notebook sang `_v8.21`.
+
 ## v8.20 (2026-12-06)
 Sửa cách script nén nhận biết file zip đã xong, sau khi Colab bị ngắt giữa lúc nén `test45_part03`.
 

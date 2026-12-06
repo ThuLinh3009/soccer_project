@@ -1,31 +1,31 @@
-"""Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server (v8.17; --mode full v8.18; resume check v8.20).
-Runs on Colab.
+"""Pack the SoccerNet videos + labels on Google Drive into zip files for a rented server. Runs on Colab.
+(v8.17 split zips in 40 GB parts; v8.18 --mode full; v8.20 resume check; v8.21 one zip per set, sent by the Drive API)
 
 Input (what notebooks/colab_download_720p wrote on Drive):
     <src>/<league>/<season>/<match>/{1_720p.mkv, 2_720p.mkv, Labels-v2.json, Labels-caption.json}
-Output, in <out> on Drive:
-    SoccerNet_labels.zip            Labels-v2.json + Labels-caption.json of the 437 games and the split lists (small)
-    SoccerNet_test45_partNN.zip     the 45 test games      (about 92 GB in all)
-    SoccerNet_val45_partNN.zip      the 45 val games       (about 90 GB)
-    SoccerNet_train_partNN.zip      the 347 train games    (about 690 GB)
-    manifest.json                   which games are in which part, sizes, parts finished
---mode full (v8.18): EVERY game folder found under <src> (all leagues, all splits, every file in it: all videos,
-Labels-v2, Labels-caption, ...), not grouped by split, in name order; default --out .../zips_full:
-    SoccerNet_full_partNN.zip       (about 995 GB for the 500 games of SoccerNet with 720p videos)
-    manifest_full.json
-Inside every zip the paths are SoccerNet/<league>/<season>/<match>/<file>: on the server
-    unzip -q '<zip>' -d /data      ->  /data/SoccerNet/<league>/<season>/<match>/...
-Videos are stored, not compressed (.mkv is already compressed: compressing would only cost time).
 
-Each part is at most --part_gb and holds whole games. A part is written to <out>/<name>.partial and renamed when it
-is complete and checked, so a run cut off (Colab disconnect, Drive limit) leaves no broken zip: run the same command
-again and it continues with the parts not finished. Drive accepts about 750 GB of uploads per account per day: the
-run stops by itself after --budget_gb (default 700) and continues the next day.
+Default since v8.21 (--part_gb 0): ONE zip file per set, made on the fly and sent straight to Drive with the Drive API
+(paper/server/drive_zip_upload.py: resumable upload, nothing stored on the Colab disk, so a zip can be any size):
+  --mode split (437 SoccerNarrate games), in <out> (default soccer_project/dataset_split3):
+    SoccerNet_test.zip    the 45 test games  (about 92 GB)
+    SoccerNet_val.zip     the 45 val games   (about 90 GB)
+    SoccerNet_train.zip   the 347 train games (about 690 GB)
+    each game with 1_720p.mkv, 2_720p.mkv, Labels-v2.json, Labels-caption.json; each zip also has the 3 split lists
+    (SoccerNet/splits/*.txt)
+  --mode full (every game folder on Drive, every file in it, no split), in <out> (default soccer_project/dataset_full):
+    SoccerNet_full.zip    (about 995 GB for the 500 games of SoccerNet with 720p videos)
+Inside every zip the paths are SoccerNet/<league>/<season>/<match>/<file>.
+A run cut off (Colab disconnect, Drive daily limit) continues the zip from the last byte Drive has when run again
+(state in <out>_state/ on Drive). Drive creates a file only when it is complete: what is in <out> is always whole.
+Drive accepts about 750 GB of uploads per account per day, but lets the first file that crosses the limit finish:
+a run starts a zip only if it fits in --budget_gb (default 700), except the first zip of the run, which always starts.
 
-usage (Colab, Drive mounted):
-    python paper/server/pack_drive_dataset.py --src /content/drive/MyDrive/soccer_project/SoccerNet \
-        --out /content/drive/MyDrive/soccer_project/zips [--sets labels test45 val45 train] [--dry_run]
-    python paper/server/pack_drive_dataset.py --mode full --src ... --out /content/drive/MyDrive/soccer_project/zips_full
+--part_gb N > 0: the v8.17-v8.20 way, zips of at most N GB written on the Drive mount (SoccerNet_labels.zip,
+SoccerNet_<set>_partNN.zip, SoccerNet_full_partNN.zip; default out soccer_project/zips or zips_full).
+
+usage (Colab: drive.mount and google.colab.auth.authenticate_user() first, see notebooks/colab_pack_dataset_*.ipynb):
+    %run paper/server/pack_drive_dataset.py --mode split [--sets test45 val45 train] [--dry_run]
+    %run paper/server/pack_drive_dataset.py --mode full
 """
 import json
 import os
@@ -35,12 +35,14 @@ import zipfile
 from argparse import ArgumentParser
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from yes_flow import games as G  # noqa: E402
 
 LISTS = os.path.join(os.path.dirname(os.path.abspath(G.__file__)), "lists")
 SETS = {"test45": os.path.join(LISTS, "snarr_eval_45.txt"),
         "val45": os.path.join(LISTS, "split3_val45.txt"),
         "train": os.path.join(LISTS, "split3_train.txt")}
+ONE_ZIP = {"test45": "SoccerNet_test.zip", "val45": "SoccerNet_val.zip", "train": "SoccerNet_train.zip"}  # v8.21
 VIDEO_FILES = ("1_720p.mkv", "2_720p.mkv")
 LABEL_FILES = ("Labels-v2.json", "Labels-caption.json")
 GB = 1e9
@@ -55,8 +57,25 @@ def files_of(src, game, names):
     return out
 
 
+def plan_one_zip(src):
+    """(v8.21) one zip per set: videos + both label files of its games, and the 3 split lists."""
+    lists = [(p, f"SoccerNet/splits/{os.path.basename(p)}", os.path.getsize(p)) for p in SETS.values()]
+    parts, problems = {}, []
+    for set_name, list_file in SETS.items():
+        files = []
+        for g in sorted(G.read_list(list_file)):
+            fs = files_of(src, g, VIDEO_FILES + LABEL_FILES)
+            have = {os.path.basename(p) for p, _, _ in fs}
+            problems += [f"{set_name}: no {n}: {g}" for n in VIDEO_FILES + ("Labels-v2.json",) if n not in have]
+            files += fs
+        parts[ONE_ZIP[set_name]] = files + lists
+    return parts, problems
+
+
 def plan(src, part_gb):
     """{part name: [(source path, path in zip, bytes)]} and the problems found on Drive."""
+    if part_gb <= 0:
+        return plan_one_zip(src)
     parts, problems, all_games = {}, [], []
     for set_name, list_file in SETS.items():
         games = sorted(G.read_list(list_file))
@@ -100,13 +119,13 @@ def plan_full(src, part_gb):
         if not any(n.endswith((".mkv", ".mp4")) for n in names):
             problems.append(f"no video: {g}")
         size = sum(s for _, _, s in fs)
-        if cur and cur_bytes + size > part_gb * GB:
+        if cur and part_gb > 0 and cur_bytes + size > part_gb * GB:
             parts[f"SoccerNet_full_part{k:02d}.zip"] = cur
             cur, cur_bytes, k = [], 0, k + 1
         cur += fs
         cur_bytes += size
     if cur:
-        parts[f"SoccerNet_full_part{k:02d}.zip"] = cur
+        parts["SoccerNet_full.zip" if part_gb <= 0 else f"SoccerNet_full_part{k:02d}.zip"] = cur
     print(f"--mode full: {len(games)} game folders under {src}")
     return parts, problems
 
@@ -129,15 +148,92 @@ def check_zip(path, files):
     return got == want
 
 
+def games_in(files):
+    return sorted({arc.split("/", 1)[1].rsplit("/", 1)[0] for _, arc, _ in files if arc.count("/") >= 4})
+
+
+def print_problems(problems, full):
+    if problems:
+        print(f"MISSING on Drive ({len(problems)}): " + ("game folders without a video (their other files are "
+              "still zipped)" if full else "these files will not be in the zips"))
+        for x in problems[:40]:
+            print("  ", x)
+
+
+def main_one_zip(a, parts, problems, full):
+    """(v8.21) one zip per set, streamed to Drive by the Drive API, resumable."""
+    import drive_zip_upload as Z
+    state_dir = os.path.normpath(a.out) + "_state"
+    os.makedirs(state_dir, exist_ok=True)
+    drive = Z.Drive()
+    folder = drive.folder(a.out)
+    on_drive = {}
+    for f in drive.children(folder):
+        on_drive.setdefault(f["name"], []).append(f)
+    layouts = {n: Z.ZipLayout(fs) for n, fs in parts.items()}
+    done = {n for n, L in layouts.items() if any(int(f.get("size", -1)) == L.total for f in on_drive.get(n, []))}
+    todo = [n for n in parts if n not in done]
+    print(f"{len(parts)} zip files, {sum(L.total for L in layouts.values()) / GB:.0f} GB in all, in {a.out}; "
+          f"finished: {len(done)}, to do: {len(todo)} ({sum(layouts[n].total for n in todo) / GB:.0f} GB)")
+    for n in parts:
+        st = os.path.join(state_dir, n + ".json")
+        sent = json.load(open(st, encoding="utf-8")).get("sent", 0) if n in todo and os.path.exists(st) else 0
+        print(f"  {'done ' if n in done else 'to do'}  {n:22s} {layouts[n].total / GB:7.1f} GB  "
+              f"{len(games_in(parts[n])):3d} games  {len(parts[n])} files"
+              + (f"  (last run sent {sent / GB:.1f} GB: continues from there)" if sent else ""))
+    print_problems(problems, full)
+    other = sorted(n for n in on_drive if n not in parts or len(on_drive[n]) > 1 or n not in done)
+    if other:
+        print(f"ALSO in the folder (not a finished zip of this plan; this script never deletes): {other}")
+    with open(os.path.join(state_dir, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump({"parts": {n: {"bytes": layouts[n].total, "files": len(fs), "games": games_in(fs)}
+                             for n, fs in parts.items()}}, f, indent=1)
+    if a.dry_run:
+        return
+    sent = 0.0
+    for n in todo:
+        L = layouts[n]
+        if sent and sent + L.total > a.budget_gb * GB:
+            print(f"stopping: {sent / GB:.0f} GB sent in this run; {n} ({L.total / GB:.0f} GB) would pass "
+                  f"--budget_gb {a.budget_gb} (Drive: about 750 GB a day). Run the same cell again tomorrow.")
+            break
+        print(f"== {n} ({L.total / GB:.1f} GB, {len(L.entries)} files)", flush=True)
+        t0, st = time.time(), os.path.join(state_dir, n + ".json")
+        try:
+            f, crcs = Z.upload(drive, folder, n, L, st)
+        except Z.DriveError as e:
+            hint = (" Drive daily upload limit (about 750 GB) or Drive full: run again tomorrow / free space;"
+                    if e.code == 403 else "")
+            raise SystemExit(f"stopped in {n}: {e}.{hint} Running the same cell again continues this zip.")
+        bad = Z.check_uploaded(drive, f, L, crcs)
+        if bad:
+            raise SystemExit(f"{n} on Drive: {bad}. Delete it on Drive and run again.")
+        os.remove(st)
+        done.add(n)
+        sent += L.total
+        print(f"   done in {(time.time() - t0) / 3600:.1f} h, checked (size and the list of every file with its CRC)",
+              flush=True)
+    else:
+        print("ALL ZIPS DONE")
+        return
+    print(f"{len([n for n in parts if n not in done])} zips not finished yet: run the same cell again")
+
+
 def main(a):
     full = a.mode == "full"
-    a.out = a.out or os.path.join(os.path.dirname(os.path.normpath(a.src)), "zips_full" if full else "zips")
-    os.makedirs(a.out, exist_ok=True)
+    one = a.part_gb <= 0
+    a.out = a.out or os.path.join(os.path.dirname(os.path.normpath(a.src)),
+                                  ("dataset_full" if full else "dataset_split3") if one else
+                                  ("zips_full" if full else "zips"))
     parts, problems = plan_full(a.src, a.part_gb) if full else plan(a.src, a.part_gb)
     if a.sets and not full:
         keep = {"labels": ("SoccerNet_labels.zip",)}
         parts = {n: f for n, f in parts.items()
-                 if any(n.startswith(f"SoccerNet_{s}_") or n in keep.get(s, ()) for s in a.sets)}
+                 if any(n.startswith(f"SoccerNet_{s}_") or n in keep.get(s, ()) or n == ONE_ZIP.get(s)
+                        for s in a.sets)}
+    if one:
+        return main_one_zip(a, parts, problems, full)
+    os.makedirs(a.out, exist_ok=True)
     man_path = os.path.join(a.out, "manifest_full.json" if full else "manifest.json")
     manifest = json.load(open(man_path, encoding="utf-8")) if os.path.exists(man_path) else {"done": {}}
     old_parts = manifest.get("parts", {})
@@ -207,11 +303,15 @@ def main(a):
 if __name__ == "__main__":
     p = ArgumentParser(description="Zip the SoccerNet data on Drive for a rented server")
     p.add_argument("--src", default="/content/drive/MyDrive/soccer_project/SoccerNet")
-    p.add_argument("--out", default=None, help="default: zips/ (split) or zips_full/ (full) next to --src")
+    p.add_argument("--out", default=None, help="default next to --src: dataset_split3/ or dataset_full/ "
+                   "(--part_gb > 0: zips/ or zips_full/)")
     p.add_argument("--mode", choices=["split", "full"], default="split",
                    help="split: test45 / val45 / train zips (437 games); full: every game on Drive, no split")
-    p.add_argument("--sets", nargs="*", default=None, help="split mode: labels test45 val45 train (default: all)")
-    p.add_argument("--part_gb", type=float, default=40, help="largest zip size (whole games per zip)")
+    p.add_argument("--sets", nargs="*", default=None,
+                   help="split mode: test45 val45 train (and labels with --part_gb > 0); default: all")
+    p.add_argument("--part_gb", type=float, default=0,
+                   help="0 (default, v8.21): one zip per set sent by the Drive API; N > 0: parts of at most N GB "
+                        "written on the Drive mount (v8.17-v8.20)")
     p.add_argument("--budget_gb", type=float, default=700, help="stop after this many GB in one run (Drive limit)")
     p.add_argument("--dry_run", action="store_true", help="only print the plan and the missing files")
     main(p.parse_args())

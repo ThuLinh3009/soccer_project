@@ -2,8 +2,8 @@
 # CODE 2 (v8.17): retrain SoccerNarrate with their published code on a train / val / test split, then the same test
 # and metrics as code 1. From an empty server to the metrics table.
 # Not an improvement: the same code, data and settings as theirs; only the split differs (they train on train + valid
-# and watch the loss on the test file; here 45 val games are held out). Data: the split zips (pack_drive_dataset.py
-# --mode split: SoccerNet_labels / _test45_ / _val45_ / _train_ parts) in $ZIP_DIR.
+# and watch the loss on the test file; here 45 val games are held out). Data: the split zips in $ZIP_DIR
+# (pack_drive_dataset.py --mode split, v8.21: SoccerNet_train.zip, SoccerNet_val.zip, SoccerNet_test.zip).
 #
 #   split (paper/server/make_split.py, lists in yes_flow/lists/, fixed for everybody):
 #     test   45 games  their test set, unchanged (snarr_eval_45.txt)            -> same numbers as code 1 and the paper

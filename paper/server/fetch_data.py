@@ -1,8 +1,11 @@
-"""Put the videos + labels of a set of games under VIDEO_ROOT, and check them (v8.17).
+"""Put the videos + labels of a set of games under VIDEO_ROOT, and check them (v8.17; one zip per set v8.21).
 
 Two sources, the first one found is used:
   1. zip files made by paper/server/pack_drive_dataset.py, in --zip_dir (copied from Google Drive to the server):
-     the split zips (SoccerNet_labels / _test45_ / _val45_ / _train_), or else the full-data zips (SoccerNet_full_*);
+     the split zips if there is one for every set asked (SoccerNet_test.zip / SoccerNet_val.zip / SoccerNet_train.zip,
+     or the v8.17-v8.20 parts SoccerNet_<set>_partNN.zip + SoccerNet_labels.zip), else the full-data zip
+     (SoccerNet_full.zip, or the parts SoccerNet_full_partNN.zip). Only the files of the games asked are extracted;
+     files already there with the same size are skipped; every extracted file has its CRC-32 checked;
   2. Hugging Face, with an HF_TOKEN of an account that SoccerNet approved (NDA):
      videos SoccerNet/SoccerNet_raw_HQ (branch videos-720p), labels SoccerNet/SN-Labels (same as the Modal run).
 Files already on disk are kept. Ends with a check: every game of the sets has both 720p halves and Labels-v2.json.
@@ -13,7 +16,6 @@ usage:
 """
 import glob
 import os
-import subprocess
 import sys
 from argparse import ArgumentParser
 
@@ -22,6 +24,7 @@ from yes_flow import games as G  # noqa: E402
 
 LISTS = os.path.join(os.path.dirname(os.path.abspath(G.__file__)), "lists")
 SETS = {"test45": "snarr_eval_45.txt", "val45": "split3_val45.txt", "train": "split3_train.txt"}
+ONE_ZIP = {"test45": "SoccerNet_test.zip", "val45": "SoccerNet_val.zip", "train": "SoccerNet_train.zip"}  # v8.21
 NEEDED = ("1_720p.mkv", "2_720p.mkv", "Labels-v2.json")
 
 
@@ -33,52 +36,57 @@ def missing(video_root, games):
     return [(g, n) for g in games for n in NEEDED if not os.path.isfile(os.path.join(video_root, g, n))]
 
 
-def from_full_zips(zips, dest, games):
-    """(v8.19) Full-data zips (pack_drive_dataset.py --mode full, all games, no split): only the files of the games
-    needed are extracted (code 1 needs 45 of about 500 games: about 92 GB, not 1 TB on disk). Files already there
-    with the same size are skipped. zipfile checks the CRC of every file it extracts."""
+def extract(zips, dest, games):
+    """Only the files of `games` (and nothing else) out of the zips, into dest/SoccerNet/<league>/<season>/<match>/.
+    Python zipfile checks the CRC-32 of every file it extracts. Code 1 with the full-data zip: 45 of about 500 games,
+    about 92 GB on disk, not 1 TB."""
     import zipfile
     want = set(games)
     for z in zips:
-        n = 0
+        n = skip = 0
         with zipfile.ZipFile(z) as zf:
             for m in zf.infolist():
                 parts = m.filename.split("/")
-                if len(parts) < 5 or "/".join(parts[1:4]) not in want or m.is_dir():
+                if m.is_dir() or len(parts) < 5 or "/".join(parts[1:4]) not in want:
                     continue
                 target = os.path.join(dest, *parts)
                 if os.path.isfile(target) and os.path.getsize(target) == m.file_size:
+                    skip += 1
                     continue
                 zf.extract(m, dest)
                 n += 1
-        print(f"{os.path.basename(z)}: {n} files of the needed games extracted", flush=True)
+                if m.file_size > 100e6:
+                    print(f"  {m.filename[10:]}", flush=True)
+        print(f"{os.path.basename(z)}: {n} files extracted, {skip} already there", flush=True)
     return len(zips)
 
 
-def from_zips(zip_dir, video_root, sets, verify, games):
+def zips_for(zip_dir, sets):
+    """The split zips if there is one for every set asked, else the full-data zip(s), else []."""
+    split = []
+    for s in sets:
+        one = os.path.join(zip_dir, ONE_ZIP[s])
+        got = [one] if os.path.isfile(one) else sorted(glob.glob(os.path.join(zip_dir, f"SoccerNet_{s}_part*.zip")))
+        if not got:
+            split = None
+            break
+        split += got
+    if split:
+        return split
+    one = os.path.join(zip_dir, "SoccerNet_full.zip")
+    return [one] if os.path.isfile(one) else sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_full_part*.zip")))
+
+
+def from_zips(zip_dir, video_root, sets, games):
     if os.path.basename(os.path.normpath(video_root)) != "SoccerNet":
         raise SystemExit("with zips, --video_root must end with /SoccerNet (the folder name inside the zips)")
-    dest = os.path.dirname(os.path.normpath(video_root))  # the zips hold SoccerNet/<league>/...
-    zips = sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_labels.zip")))
-    for s in sets:
-        zips += sorted(glob.glob(os.path.join(zip_dir, f"SoccerNet_{s}_part*.zip")))
-    if len(zips) <= 1:  # no split zips: the full-data zips (pack_drive_dataset.py --mode full)
-        full = sorted(glob.glob(os.path.join(zip_dir, "SoccerNet_full_part*.zip")))
-        if full:
-            return from_full_zips(full, dest, games)
-    marks = os.path.join(video_root, ".unzipped")
-    os.makedirs(marks, exist_ok=True)
-    for z in zips:
-        mark = os.path.join(marks, os.path.basename(z))
-        if os.path.exists(mark):
-            continue
-        if verify:
-            print(f"checking {os.path.basename(z)} (CRC of every file) ...", flush=True)
-            subprocess.run(["unzip", "-tq", z], check=True)
-        print(f"unzipping {os.path.basename(z)} -> {dest}", flush=True)
-        subprocess.run(["unzip", "-q", "-o", z, "-d", dest], check=True)
-        open(mark, "w").close()
-    return len(zips)
+    zips = zips_for(zip_dir, sets)
+    labels = os.path.join(zip_dir, "SoccerNet_labels.zip")       # labels of the v8.17-v8.20 split parts
+    first = os.path.basename(zips[0]) if zips else ""
+    if "_part" in first and not first.startswith("SoccerNet_full") and os.path.isfile(labels):
+        zips = [labels] + zips
+    print("zips used: " + (" ".join(os.path.basename(z) for z in zips) or "none"), flush=True)
+    return extract(zips, os.path.dirname(os.path.normpath(video_root)), games) if zips else 0
 
 
 def from_hf(video_root, games):
@@ -107,7 +115,7 @@ def main(a):
     todo = missing(a.video_root, games)
     print(f"sets {' '.join(a.sets)}: {len(games)} games; {len(todo)} files missing under {a.video_root}")
     if todo:
-        n = from_zips(a.zip_dir, a.video_root, a.sets, a.verify, games) if a.zip_dir and os.path.isdir(a.zip_dir) else 0
+        n = from_zips(a.zip_dir, a.video_root, a.sets, games) if a.zip_dir and os.path.isdir(a.zip_dir) else 0
         if n == 0:
             from_hf(a.video_root, games)
     todo = missing(a.video_root, games)
@@ -123,5 +131,4 @@ if __name__ == "__main__":
     p.add_argument("--sets", nargs="+", required=True, choices=list(SETS))
     p.add_argument("--video_root", required=True)
     p.add_argument("--zip_dir", default=None)
-    p.add_argument("--verify", action="store_true", help="unzip -t every zip before unzipping (CRC check)")
     main(p.parse_args())
