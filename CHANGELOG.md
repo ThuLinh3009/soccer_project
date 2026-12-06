@@ -3,6 +3,42 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.17 (2026-12-06)
+Code để **người khác chạy trên server thuê**: nén dữ liệu trên Drive, code 1 (weight gốc trên 45 trận test) và code 2 (train lại với split train / val / test). Thư mục mới `paper/server/`, hướng dẫn trong `paper/server/README.md`.
+
+- **Nén dữ liệu trên Drive:** `paper/server/pack_drive_dataset.py` và notebook `notebooks/colab_pack_dataset_v8.17.ipynb`.
+  - Nén 437 trận thành các file zip (video lưu nguyên, không nén lại), mỗi file tối đa 40 GB và chứa nguyên trận: `SoccerNet_labels.zip`, `SoccerNet_test45_partNN.zip`, `SoccerNet_val45_partNN.zip`, `SoccerNet_train_partNN.zip`, cùng `manifest.json`.
+  - Ghi ra `.partial` rồi mới đổi tên khi đã kiểm tra xong; chạy lại thì làm tiếp phần chưa xong. Tự dừng ở 700 GB mỗi lần chạy, vì Drive giới hạn khoảng 750 GB/ngày.
+  - Đã thử trên một bản giả lập Drive gồm 437 trận: chia file đúng, dừng đúng ở giới hạn, chạy lại làm tiếp, `unzip -t` không lỗi, giải nén ra `SoccerNet/<giải>/<mùa>/<trận>/`.
+- **Chia train / val / test** (`paper/server/make_split.py`):
+  - test 45 trận giữ nguyên của SoccerNarrate;
+  - val 45 trận lấy từ 392 trận train của họ (seed 2026, theo tỷ lệ từng giải) → `yes_flow/lists/split3_val45.txt`;
+  - train 347 trận → `yes_flow/lists/split3_train.txt`.
+  - Cắt dữ liệu train họ công bố (`JiaZihan1/SoccerNarrate-Data`) theo các danh sách này: SFT ra 46.196 mẫu train và 6.106 mẫu val (đủ 52.302 mẫu); DPO giữ 12.085 cặp của trận train, bỏ 1.598 cặp của trận val. Không trận test nào có trong dữ liệu train.
+  - Dựng lại dòng chỉ mục byte (seek index) ở cuối file SFT. Đã kiểm tra bằng chính hàm `readlastline` của họ: đọc lại đủ mọi mẫu.
+- **Code 1** `paper/server/run_test45_pretrained.sh`: dựng môi trường → kiểm tra giám khảo → dữ liệu (zip hoặc Hugging Face) → weight `JiaZihan1/SoccerNarrate-7B` → suy luận trên mọi GPU → giám khảo Qwen3 → `metrics.md` theo Table 2 của paper. Có `SMOKE=1` (1 trận, 2 hiệp × 5 phút).
+- **Code 2** `paper/server/run_retrain_split.sh`:
+  - SFT bằng `tools/sft_stage_1.sh` của họ, từ `mit-han-lab/StreamingVLM`, lr 1e-5;
+  - DPO/MWPA bằng `tools/dpo.sh` của họ, từ checkpoint SFT, lr 1e-6, beta 0,1, có length norm và prefix video, như README của họ;
+  - sau đó test và chấm giống code 1, rồi in bảng so sánh paper / weight gốc / bản train lại.
+  - Batch SFT giữ bằng 128 như README của họ (gradient accumulation = 128 / số GPU). DPO ghi cứng 16 trong script của họ, nên chỉ bằng của họ khi có 8 GPU.
+  - `SMOKE=1` (64 mẫu SFT, 256 cặp DPO), `EVAL_SFT=1`, `EVAL_VAL=1`.
+- **Dùng chung:**
+  - `setup_env.sh`: 2 môi trường, infer và train;
+  - `fetch_data.py`: lấy dữ liệu từ zip hoặc Hugging Face, rồi kiểm tra đủ file;
+  - `infer_and_eval.sh`: chia việc theo `--num_shards/--shard_id` của họ, chạy lại hiệp dở tối đa 3 vòng, tóm tắt, chấm, in bảng;
+  - `check_judge.py`, `paper_table.py`, `config.sh`.
+- **Cách đọc metric** (`paper_table.py`): Recall = `event_recall@delta`, Precision = `temporal_precision`, F1 = `temporal_f1`; Class = `macro_avg`, Overall = `overall`. Kiểm tra trên chính số của paper: R 61,3 và P 48,8 cho F1 54,3 (paper ghi 54,4).
+- **Môi trường train:**
+  - transformers 4.57.1, là bản đã ghi cả hai checkpoint SoccerNarrate-7B và -7B-SFT;
+  - qwen_vl_utils 0.0.14, vì `train_dpo.py` cần `VIDEO_MAX_TOKEN_NUM`, bản 0.0.11 không có;
+  - deepspeed 0.17.1 và peft.
+  - Bản vá tương thích `sn_compat` được nạp vào mọi tiến trình torchrun qua `paper/server/compat_site/sitecustomize.py`; không sửa dòng code nào của họ. Đã kiểm tra trong Docker: `train.py --help` và `train_dpo.py --help` chạy được.
+- **Đã kiểm tra local:** chạy `infer_and_eval.sh` trong Docker với một model giả thay cho `baseline_infer.py`, 2 "GPU", giả lập một tiến trình bị sập: file dở được chuyển sang `_incomplete/` rồi chạy lại; giám khảo thật của họ chạy ở chế độ `--dry-run`; bảng metric in đúng.
+- **Chưa kiểm tra được:** train SFT/DPO và suy luận trên GPU thật. Người chạy server cần chạy `SMOKE=1` trước.
+- **Bản full trên Modal** dừng ở 14/90 hiệp vì chạm spend limit (workspace bị tạm khóa). 14 hiệp đó đã có trong Volume `sn-data` và được sao lưu về `outputs/modal_dl/full/`.
+- Đổi tên các notebook sang `_v8.17`.
+
 ## v8.16 (2026-12-05)
 Chạy được **bản thử trên Modal (H100)** và **giám khảo SoccerNarrate-Eval** (Qwen3-235B-A22B-Instruct-2507 qua OpenRouter).
 
