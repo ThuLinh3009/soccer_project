@@ -90,6 +90,54 @@ def pre_kickoff(cap):
     return out
 
 
+def _read_csv(path):
+    import csv
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def pre_kickoff_from_metadata(meta_dir):
+    """(v8.28) The same pre-kickoff dict from a metadata folder (crawler/fifa_crawl.py, crawler/prepare_metadata.py or
+    crawler/soccernet_adapter.py): a new match has no Labels-caption.json. Allow-list again: lineups.csv (name,
+    number, position, starter / substitute, captain), staff.csv (head coaches, referee), match_info.csv (teams,
+    formations, referee, stadium, date, matchday). Never read: score, attendance, events, goals. None if no line-up."""
+    rows = _read_csv(os.path.join(meta_dir, "lineups.csv"))
+    if not rows:
+        return None
+    info = {r["field"]: r["value"] for r in _read_csv(os.path.join(meta_dir, "match_info.csv"))
+            if r.get("field") in ("home_team", "away_team", "home_tactics", "away_tactics", "referee", "stadium",
+                                  "date_utc", "matchday", "stage", "home_head_coach", "away_head_coach")}
+    staff = _read_csv(os.path.join(meta_dir, "staff.csv"))
+    referee = info.get("referee") or next((r["name"] for r in staff if (r.get("role") or "").lower() == "referee"), "")
+    out = {"referee": referee, "venue": info.get("stadium", ""), "date": info.get("date_utc", ""),
+           "round": info.get("matchday") or info.get("stage", "")}
+    for side in ("home", "away"):
+        mine = [r for r in rows if r.get("side") == side]
+        team = info.get(f"{side}_team") or (mine[0]["team"] if mine else "")
+        coach = info.get(f"{side}_head_coach") or next(
+            (r["name"] for r in staff if r.get("side") == side and r.get("role") == "head_coach"), "")
+
+        def player(r):
+            pos = (r.get("position") or "").upper()
+            return {"id": r.get("id_player") or r.get("name", ""), "name": r.get("name", ""),
+                    "short": r.get("short_name") or "", "number": str(r.get("shirt_number") or ""),
+                    "captain": str(r.get("captain", "")).lower() == "true",
+                    "position": pos if pos in ("GK", "DF", "MF", "FW") else ""}
+
+        def num(r):
+            return int(r["shirt_number"]) if str(r.get("shirt_number", "")).isdigit() else 999
+        starters = [player(r) for r in mine if r.get("role") == "starter"]
+        order = {"GK": 0, "DF": 1, "MF": 2, "FW": 3}
+        starters.sort(key=lambda p: order.get(p["position"], 4))
+        subs = [player(r) for r in sorted((r for r in mine if r.get("role") != "starter"), key=num)]
+        groups = _groups(info.get(f"{side}_tactics", ""))
+        out[side] = {"team": team, "coach": coach, "formation": "-".join(map(str, groups)), "starters": starters,
+                     "subs": subs}
+    return out
+
+
 def _join(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1] if names else ""
 

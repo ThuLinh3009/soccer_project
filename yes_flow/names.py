@@ -112,10 +112,13 @@ def stop_words(extra):
 
 
 def _common(word, stop):
-    """'We've', "Hasn't", "There's" -> True: a contraction of a common word, not a name."""
+    """'We've', "Hasn't", "There's" -> True: a contraction of a common word, not a name. (v8.28) any n't / 're / 've /
+    'll / 'd / 'm form too ("Didn't", "Couldn't": their base is not a word of the lists)."""
     w = plain(word.replace("’", "'"))
     base = re.split(r"'", word.replace("’", "'").lower())[0]
-    return w in stop or (("'" in word or "’" in word) and (plain(base) in LEX or plain(base) in COMMON))
+    return w in stop or (("'" in word or "’" in word) and (plain(base) in LEX or plain(base) in COMMON
+                                                         or re.search(r"(n't|'re|'ve|'ll|'d|'m)$",
+                                                                      word.replace("’", "'").lower()) is not None))
 
 
 def mentions(text, stop, starts_sentence=True):

@@ -4,7 +4,8 @@ from the text said up to second t only (this chunk and the one before it, which 
 Priorities (voice/live_scheduler.py):
     P1 goal, penalty, red card (also second yellow)                  cuts any no-flow line at once
     P2 shot (on / off target, save, post), yellow card               cuts a FILL line; a key line may finish (~2 s)
-    P3 corner, free kick, foul, offside, substitution, kick-off      waits (up to ~6 s), never cuts
+    P3 corner, free kick, foul, offside, substitution, kick-off,     waits (up to ~6 s), never cuts
+       (v8.28) whistle (half / full time), injury, added time
     P4 throw-in, ball out of play, goal kick, clearance              never cuts, dropped after ~3 s
     P5 anything else said by the yes flow (description, build-up)    never cuts, dropped after ~4 s
 
@@ -36,6 +37,12 @@ TYPES = [  # (type, priority, pattern); checked in this order, a chunk may get s
     ("offside", 3, r"\boffside\b"),
     ("sub", 3, r"\b(substitution|comes on|coming on|replaced by|replaces|makes way|change for)\b"),
     ("kickoff", 3, r"\b(kick[- ]?off|we'?re under ?way|under ?way here)\b"),
+    # (v8.28) the three Labels-caption classes that had no type: whistle (half-time / full-time), injury, time (added)
+    ("whistle", 3, r"\b(half[- ]time|full[- ]time|final whistle|end of the (first |second )?half|blows (his|the|for) "
+                   r"(whistle|half|full)|that'?s the (end|break))\b"),
+    ("injury", 3, r"\b(injur(y|ed|ies)|treatment|physio|stretcher|medical staff|down injured)\b"),
+    ("addedtime", 3, r"\b(added time|stoppage[- ]time|injury[- ]time|minutes? (of )?added|fourth official (holds|shows|"
+                     r"puts))\b"),
     ("throwin", 4, r"\bthrow[- ]?ins?\b"),
     ("goalkick", 4, r"\bgoal[- ]kicks?\b"),
     ("out", 4, r"\b(out of play|goes out|out for a|over the (by-?)?line|behind for)\b"),

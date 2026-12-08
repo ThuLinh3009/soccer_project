@@ -3,6 +3,78 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.28 (2026-12-08)
+**Test pipeline mới cho 1 trận**, chạy như trận đang đá trực tiếp (không biết trước tương lai):
+- **luồng YES:** SoccerNarrate-7B, weight tải từ Hugging Face; **chỉ giữ câu sự kiện**;
+- **luồng NO:** nói **toàn bộ câu nền** từ metadata trước trận.
+
+Lý do: câu nền của SoccerNarrate là kiến thức của các mùa nó được học (2014–2017), nên hay sai (ví dụ trận Man City–Chelsea: Pedro, Courtois, trọng tài Clattenburg). Metadata crawl trước trận thì đúng với trận đang đá.
+
+- **`pipeline/test_pipeline.py` (mới):** đầu vào là metadata của trận (crawl trước giờ bóng lăn) và video 2 hiệp.
+  1. **Đội hình** (`lineups.csv`) được đưa vào phần "previous text" của SoccerNarrate, và cũng là danh sách tên được phép nói.
+  2. **Luồng YES** (`--yes sn`): SoccerNarrate-7B chạy trên video, dùng lại `yes_flow/run_yes.py`.
+     - Weight `JiaZihan1/SoccerNarrate-7B` được tải về `--weights_dir` lần đầu.
+     - `--yes vtt` dùng file `.vtt` có sẵn; `--yes fake` không cần model, để thử chuỗi xử lý.
+  3. **Câu sự kiện** (`yes_flow/event_lines.py`): xem mục dưới.
+  4. **Luồng NO:** `commentary/no_flow_v2.py --no_events --live --continuous`.
+     - Một thông tin được nhắc lại sau `--fill_reuse` giây (mặc định 600).
+     - `--no_llm openai` để gpt-4o-mini viết lại câu (tốn phí).
+  5. **Scheduler**, chế độ mới `events`: xem mục dưới.
+  6. **Kết quả:**
+     - `<out>/timeline/commentary_timeline.json` (+ `.txt`), đúng định dạng `voice/tts_v2.py` đọc được;
+     - `<out>/report.json`;
+     - giọng đọc khi có `--tts openai|kokoro` (mặc định không đọc).
+  - Bước đã xong thì dùng lại (file `.vtt` đủ cả hiệp, bộ câu NO): chạy lại đúng lệnh sau khi bị ngắt.
+- **`yes_flow/event_lines.py` (mới):** tách câu sự kiện từ output YES, chỉ dùng những gì đã nói đến giây đó.
+  - Bỏ các từ lặp lại từ cue trước ("touch. touch.").
+  - Một cue có loại sự kiện mới sẽ mở một câu: lấy thêm tối đa 2 cue trước, rồi đọc tiếp đến hết câu (tối đa 3 cue sau).
+  - **Bỏ chữ "goal" không phải bàn thắng vừa xảy ra:** "both teams can score", "easy to score", "need a goal", "the face of the goal", "can find an equaliser".
+  - **Kiểm tra tên** với đội hình (`yes_flow/names.py`): tên không có trong trận đổi thành "the player"; tên viết sai được sửa theo đội hình.
+  - Tên ở đầu câu cũng được kiểm tra; quốc tịch ("The Scotsman", "Argentinean") không bị coi là tên.
+  - Mọi giây còn lại là câu nền và bị bỏ.
+- **`yes_flow/roster.py`:** thêm `pre_kickoff_from_metadata()`.
+  - Lấy đội hình, HLV, trọng tài, sân, ngày, vòng từ thư mục metadata (`fifa_crawl`, `prepare_metadata`, `soccernet_adapter`), dùng cho trận mới không có `Labels-caption.json`.
+  - Không đọc tỉ số, khán giả, sự kiện.
+- **`yes_flow/yes_events.py`:** thêm 3 loại P3 cho 3 lớp nhãn Labels-caption trước đây chưa có: `whistle` (hết hiệp / hết trận), `injury`, `addedtime` (bù giờ).
+- **`yes_flow/names.py`:** "Didn't", "Couldn't" (mọi dạng n't / 're / 've / 'll / 'd / 'm) không còn bị coi là tên.
+- **`voice/live_scheduler.py`:**
+  - chế độ mới `events`: mọi sự kiện P1–P4 ngắt câu NO ở chỗ ngắt câu gần nhất; P1 có câu hô đọc sẵn;
+  - thêm `defaults()` để code khác gọi `simulate()`;
+  - các chế độ cũ không đổi: chạy lại trận Man City–Chelsea cho đúng số cũ (5 câu NO, 84% thời gian có tiếng nói).
+- **Notebook mới `notebooks/colab_test_pipeline_sn_v8.28.ipynb`** (A100; L4 chạy được đoạn thử): cell 1 → 6.
+  - Cell 1: cấu hình (trận, `DURATION = 600` để thử 10 phút mỗi hiệp).
+  - Cell 3: cài môi trường (`scripts/colab_setup.sh`).
+  - Cell 4: tải weight.
+  - Cell 5: chạy pipeline.
+  - Cell 6: timeline, báo cáo.
+  - Cell 7 (tuỳ chọn, tốn phí): giọng đọc OpenAI cho đoạn demo.
+  - Notebook cũ `colab_test_pipeline` (model DeLTA cũ) giữ nguyên.
+- **Đã thử trên máy (không GPU, câu NO dùng khuôn, không tốn phí):**
+  - **Man City 3–0 Chelsea**, file `.vtt` thật của SoccerNarrate, metadata từ `soccernet_adapter`:
+
+    | | Hiệp 1 | Hiệp 2 |
+    |---|---|---|
+    | Giây YES có nói | 2838 | 2810 |
+    | Câu sự kiện | 68 (P1 2, P2 19, P3 44, P4 3) | 87 (P1 7, P2 25, P3 44, P4 11) |
+    | Câu nền YES bị bỏ | 2539 s | 2397 s |
+    | Tên không có trong trận → "the player" | 9 | 12 |
+    | Thời gian có tiếng nói | 28% | 15% |
+    | Im lặng dài nhất | 41,7 s | 60,4 s |
+    | Sự kiện bị bỏ vì chờ lâu | 0 | 0 |
+
+    - Leak check của luồng NO: 0 câu.
+    - Bàn thắng thật ở hiệp 1 (31:00) được bắt đúng (31:02). 6 chữ "goal" giả bị bỏ.
+    - Hiệp 2 còn 7 câu "goal" mà model nói sai, trong khi 2 bàn thật (33:43, 39:12) model không nói. Đây là giới hạn của SoccerNarrate, bộ lọc không sửa được.
+  - **Brazil 1–2 Norway** (metadata FIFA, `--yes fake`, 10 phút mỗi hiệp): chuỗi xử lý chạy hết.
+    - Đội hình đưa vào model dài 295 token (dưới 512).
+    - Thời gian có tiếng nói 52% / 71%. Leak check 0.
+  - **Còn yếu:**
+    - Metadata của trận SoccerNet (`soccernet_adapter`) không có phong độ, đối đầu, BXH, và ở chế độ `--live` luồng NO không đọc lại đội hình sau giờ nghỉ. Vì vậy hiệp 2 có ít câu NO (15% thời gian có tiếng nói).
+    - Trận crawl từ FIFA có nhiều thông tin hơn.
+    - Câu YES bị "dính chữ" (ví dụ "StillIvanovic,putit") vẫn được đọc nguyên văn.
+- **Chưa chạy SoccerNarrate thật** trong pipeline này: cần GPU (notebook mới).
+- Đổi tên các notebook sang `_v8.28`.
+
 ## v8.27 (2026-12-08)
 Thêm cách tải bộ **SoccerNet-v3** (`Frames-v3.zip` + `Labels-v3.json`, 400 trận train/valid/test, khoảng 47 GB) từ Hugging Face lên Google Drive trên Colab.
 

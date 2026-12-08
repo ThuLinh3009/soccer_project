@@ -10,6 +10,9 @@ Inputs
 Policies (--policies)
   none      never interrupt a no line: every yes item waits (and may expire)
   all       any yes event (P1-P4) interrupts a no line at the next phrase boundary
+  events    (v8.28, test pipeline: the yes flow says only its event lines, yes_flow/event_lines.py) every event
+            (P1-P4) interrupts a no line at the next phrase boundary; P1 is preceded by the pre-rendered call and the
+            no flow stays quiet for --p1_quiet s
   priority  P1 (goal, penalty, red) interrupts at once (phrase boundary within 1 s, 100 ms fade) and is preceded by
             a pre-rendered call ("Goal!"), then the no flow stays quiet for --p1_quiet s; P2 (shot, yellow)
             interrupts a FILL line, and a mandatory line after --p2_wait s; P3 waits (expires after 6 s); P4 / P5
@@ -79,7 +82,7 @@ def simulate(chunks, pool, half, half_len, policy, a):
         yes_items.append({"kind": "yes", "ready": ready, "arrive": c["arrive"], "t": c["t"], "text": c["text"],
                           "priority": prio, "dur": len(c["text"].split()) / a.wps_yes + 0.15,
                           "deadline": ready + EXPIRE[prio], "new_p1": [x for x in c["new_types"] if x in CALLS]})
-        if policy == "priority" and yes_items[-1]["new_p1"]:
+        if policy in ("priority", "events") and yes_items[-1]["new_p1"]:
             typ = yes_items[-1]["new_p1"][0]
             yes_items.append({"kind": "call", "ready": c["arrive"], "arrive": c["arrive"], "t": c["t"],
                               "text": CALLS[typ], "priority": 0, "dur": 0.8, "deadline": c["arrive"] + EXPIRE[0],
@@ -115,7 +118,7 @@ def simulate(chunks, pool, half, half_len, policy, a):
         if speaking and speaking["kind"] == "no" and pending and not speaking.get("cut"):
             top = min(pending, key=lambda x: (x["priority"], x["ready"]))
             cut = False
-            if policy == "all":
+            if policy in ("all", "events"):
                 cut = top["priority"] <= 4
             elif policy == "priority":
                 if top["priority"] <= 1:
@@ -146,7 +149,7 @@ def simulate(chunks, pool, half, half_len, policy, a):
                 for ev in p1_events:
                     if ev["wait"] is None and (it is ev["item"] or (it["kind"] == "call" and it["arrive"] == ev["arrive"])):
                         ev["wait"] = t - ev["arrive"]
-            elif t - last_yes_end >= a.gap_after_yes and t - last_p1 >= (a.p1_quiet if policy == "priority" else 0):
+            elif t - last_yes_end >= a.gap_after_yes and t - last_p1 >= (a.p1_quiet if policy in ("priority", "events") else 0):
                 while k_no < len(no_lines) and no_lines[k_no].get("done"):
                     k_no += 1
                 limit = a.max_len_hot if t - last_hot < 20 else a.max_len
@@ -296,7 +299,7 @@ def main(a):
     print(f"\n{len(jobs)} halves -> {a.out}")
 
 
-if __name__ == "__main__":
+def parser():
     p = ArgumentParser(description="Live speech scheduler: yes + no flows on one voice, second by second")
     p.add_argument("--yes_vtt", default=None, help="one half: SoccerNarrate .vtt")
     p.add_argument("--no_timeline", default=None, help="one half: no-flow pool (commentary_timeline.json)")
@@ -322,4 +325,16 @@ if __name__ == "__main__":
     p.add_argument("--max_len_hot", type=float, default=6.0)
     p.add_argument("--stale", type=float, default=90.0)
     p.add_argument("--out", default=os.path.join("outputs", "live_scheduler"))
-    main(p.parse_args())
+    return p
+
+
+def defaults(**changes):
+    """(v8.28) the settings of this module as a namespace (for yes_flow / pipeline code that calls simulate())."""
+    a = parser().parse_args([])
+    for k, v in changes.items():
+        setattr(a, k, v)
+    return a
+
+
+if __name__ == "__main__":
+    main(parser().parse_args())
