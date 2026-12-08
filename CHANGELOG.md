@@ -3,6 +3,24 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.27 (2026-12-08)
+Thêm cách tải bộ **SoccerNet-v3** (`Frames-v3.zip` + `Labels-v3.json`, 400 trận train/valid/test, khoảng 47 GB) từ Hugging Face lên Google Drive trên Colab.
+
+- **Dữ liệu:** giống đoạn code `SoccerNetDownloader(LocalDirectory="soccernetv3").downloadGames(files=["Labels-v3.json", "Frames-v3.zip"], split=["train","valid","test"], task="frames")`.
+  - `Frames-v3.zip` nằm ở `SoccerNet/SoccerNet_raw_HQ`, nhánh `frames-v3`. Repo này cần quyền, cùng quyền với video 720p.
+  - `Labels-v3.json` nằm ở `SoccerNet/SN-Labels` (công khai).
+- **Script mới** `features/download_v3.py`:
+  - tải từng file về ổ tạm Colab, chép lên Drive dưới tên `.part`, kiểm tra kích thước rồi đổi tên;
+  - file đã đủ trên Drive thì bỏ qua, nên chạy lại được khi Colab ngắt;
+  - `--dry_run` chỉ in số file và dung lượng cần tải.
+- **Notebook mới** `notebooks/colab_download_v3_v8.27.ipynb`:
+  - lưu vào `MyDrive/soccer_project/soccernetv3/<giải>/<mùa>/<trận>/`;
+  - chạy cell 1 → 6.
+- **Đã thử trên máy:**
+  - chạy `--dry_run` với thư mục `soccernetv3` có sẵn: script thấy đủ 400 trận trên Hugging Face (800 file, 47,4 GB), nhận ra 349 file đã có (59 zip + 290 nhãn);
+  - tải thật 1 file `Frames-v3.zip`: file nằm đúng chỗ, chạy lại thì script bỏ qua file đó.
+- Đổi tên các notebook sang `_v8.27`.
+
 ## v8.26 (2026-12-06)
 Sửa bước kiểm tra sau khi gửi xong một file zip. Lần chạy thật đầu tiên trên Colab dừng với `size on Drive None != 92750895631` khi `SoccerNet_test.zip` vừa gửi xong.
 
