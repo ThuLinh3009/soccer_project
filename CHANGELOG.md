@@ -3,6 +3,27 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.34 (2026-12-09)
+**Sửa notebook `colab_yes_brazil_norway`: khi model không chạy được, notebook giấu mất lỗi.**
+
+Người dùng chạy notebook bằng một tài khoản Google khác, với `soccer_project` là lối tắt Drive từ tài khoản cũ. Cell 5 báo "xong" sau 2 phút rồi dừng với `FileNotFoundError: run_1_2.log`.
+
+- **Nguyên nhân trong code:**
+  - Cell 5 chạy lệnh `cd <repo> && python -m pipeline.yes_run ... >> "<log trên Drive>" 2>&1`.
+  - Nếu `cd` lỗi, hoặc không tạo được file log trên Drive (ví dụ lối tắt chỉ có quyền xem), thì lỗi đi ra màn hình nền của Colab, không ai thấy, và cũng không có file log.
+  - Cell 5 sau đó đọc file log không tồn tại nên dừng ở `FileNotFoundError`, che mất lỗi thật.
+- **Cell 2:**
+  - ghi thử một file vào thư mục output. Nếu không ghi được thì dừng ngay và nói rõ: lối tắt từ tài khoản khác phải được chia sẻ với quyền **Người chỉnh sửa (Editor)**;
+  - kiểm tra code đã clone được.
+- **Cell 5:**
+  - log ghi ở ổ của máy Colab (`/content/yes_logs/run_*.log`) và giữ **mọi** lỗi của lệnh, kể cả dòng lệnh đã chạy;
+  - chạy xong thì chép log lên thư mục output;
+  - hiệp nào không ra `.vtt` thì in luôn 40 dòng cuối của log;
+  - nếu chưa có Python của môi trường cài đặt (cell 3 chưa chạy) thì dừng và báo.
+- **Cell 6:** đưa log từ `/content/yes_logs` vào file zip.
+- Các notebook và output đổi sang `v8.34`.
+- **Đã thử:** cú pháp mọi cell (bộ chuyển đổi của IPython). Một lệnh lỗi (`cd` vào thư mục không có) giờ để lại lỗi trong log.
+
 ## v8.33 (2026-12-09)
 **Kiểm tra lại các giả định cho máy ảo FPT RTX PRO 6000; script chỉ cài trình biên dịch CUDA khi thật sự cần.**
 
