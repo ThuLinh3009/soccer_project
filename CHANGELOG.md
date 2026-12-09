@@ -3,6 +3,37 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.30 (2026-12-09)
+**Chạy luồng YES trên cả trận Brazil–Norway trên Colab và lấy toàn bộ kết quả.** Mỗi hiệp mất khoảng 2 giờ trên L4, nên cần chạy tiếp được sau khi bị ngắt, có báo tiến độ và có đo tốc độ.
+
+- **Chạy tiếp sau khi bị ngắt** (`pipeline/test_pipeline.py`):
+  - SoccerNarrate ghi `.vtt` từng giây trong lúc chạy, nên khi chạy lại, hiệp đang dở **chạy tiếp từ giây đã có** thay vì chạy lại từ 0 (dùng `skip_first_chunk` trong code của họ).
+  - Trạng thái streaming cũ bị mất: model nhận lại đội hình + khoảng 60 từ cuối nó đã nói làm "previous text".
+  - Phần chạy tiếp được ghi vào `<hiệp>_720p.vtt.part.seg<giây>` rồi ghép vào `.part`. Bị ngắt nhiều lần vẫn ghép đúng.
+  - `--no_resume` để chạy lại từ 0; `--overwrite` xoá cả phần đang dở.
+- **Báo tiến độ:** cứ `--progress_every` giây (mặc định 120) in ra số phút video đã xong, số giây tính cho mỗi giây video, thời gian còn lại.
+- **Đo tốc độ:** `<out>/yes/<hiệp>_timing.json` ghi GPU, thời gian tính, số giây tính cho mỗi giây video, và các điểm chạy tiếp. `check_yes` đưa bảng "Tốc độ của SoccerNarrate" vào `summary.md`. Số này dưới 1 nghĩa là nhanh hơn thời gian thực, điều kiện cần cho bình luận trực tiếp.
+- `--no_check`: chạy `--only_yes` mà chưa kiểm tra (khi 2 hiệp chạy song song thì kiểm tra một lần sau khi cả hai xong).
+- `yes_flow/run_yes.py`: `SoccerNarrateBackend.run()` và `FakeBackend.run()` nhận thêm `start` (giây bắt đầu).
+- **Notebook mới `notebooks/colab_yes_full_v8.30.ipynb`** (A100):
+  - **cell 2:** kiểm tra GPU (T4 thì dừng); GPU từ 70 GB trở lên (A100 80 GB, H100) thì 2 hiệp chạy song song;
+  - **cell 4:** lấy weight từ cache mà cell 3 đã tải, không tải lại 16,6 GB;
+  - **cell 5:** chạy nền, báo tiến độ mỗi 2 phút. Dừng cell không dừng việc chạy; chạy lại cell thì chỉ xem tiếp tiến độ;
+  - **cell 6:** `check_yes` cả trận;
+  - **cell 7:** pipeline đầy đủ (câu sự kiện YES + câu nền NO khuôn mẫu, miễn phí) trên cùng `.vtt`;
+  - **cell 8:** nén tất cả thành `results_v8.30.zip` để tải về.
+  - Kết quả ở `video_test/output/yes_full_v8.30/<trận>/`.
+- Các notebook khác đổi tên sang `_v8.30`; `colab_yes_only` và `colab_test_pipeline_sn` ghi kết quả vào thư mục `_v8.30`.
+- **Đã thử trên máy** (backend giả, metadata Brazil–Norway):
+  - bị ngắt ở giây 400, chạy lại thì tiếp từ 06:40;
+  - bị ngắt 2 lần (giây 200 và 400), lần chạy thứ 3 ghép đủ 600 cue, không thiếu, không trùng giây;
+  - 2 hiệp chạy song song bằng 2 tiến trình vào cùng thư mục, sau đó `check_yes` và pipeline đầy đủ chạy đúng;
+  - cú pháp mọi cell của 3 notebook đã kiểm tra bằng bộ chuyển đổi của IPython.
+- **Giới hạn:**
+  - giây chạy tiếp không giống hệt một lần chạy liền mạch (mất trạng thái streaming); các giây này được ghi trong `summary.md`;
+  - phần đang chạy dở lúc bị ngắt không được tính giờ;
+  - pipeline đầy đủ (cell 7) vẫn đặt câu hết hiệp / hết trận của luồng NO theo độ dài video (chưa sửa).
+
 ## v8.29 (2026-12-09)
 **Bước 1 của so sánh: chỉ chạy luồng YES (SoccerNarrate) rồi kiểm tra với diễn biến thật của trận.** Chưa chạy luồng NO. Mục đích: xem SoccerNarrate có bắt đúng sự kiện không, có bỏ lỡ sự kiện nào không, và câu nền có đúng không.
 

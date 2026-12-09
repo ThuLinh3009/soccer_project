@@ -1,4 +1,4 @@
-"""Test pipeline (v8.29): one match, live, no look-ahead. Video + pre-kickoff metadata -> commentary timeline -> voice.
+"""Test pipeline (v8.30): one match, live, no look-ahead. Video + pre-kickoff metadata -> commentary timeline -> voice.
 
     metadata (crawled before kick-off: crawler/fifa_crawl.py + crawler/prepare_metadata.py, or
     crawler/soccernet_adapter.py for a SoccerNet game)
@@ -18,7 +18,9 @@ Why the background comes from the no flow: SoccerNarrate's background is what it
 (2014-2017): wrong squads, wrong referee, invented records. The no flow says only the pre-kickoff data of this game.
 
 Steps that are done are reused (the .vtt of a half, the no-flow pool): run the same command again after a stop;
---overwrite runs them again.
+--overwrite runs them again. (v8.30) A half stopped in the middle goes on where it stopped (SoccerNarrate writes its
+.vtt second by second; the model restarts with the roster + its last words as previous text; --no_resume = from 0 s).
+Progress every --progress_every s; compute time per video second in <out>/yes/<half>_timing.json.
 
 usage
   GPU machine (SoccerNarrate env: scripts/colab_setup.sh or paper/server/setup_env.sh infer):
@@ -30,18 +32,20 @@ usage
   any computer, no model at all (test of the chain): --yes fake --duration 300
   (v8.29) the yes flow alone, checked against the real match (pipeline/check_yes.py -> <out>/check_yes/): --only_yes
 """
+import glob
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from argparse import ArgumentParser
 
 from voice import live_scheduler as LS
 from yes_flow import event_lines as EL
 from yes_flow import roster as R
-from yes_flow.vtt import read_vtt
+from yes_flow.vtt import coverage, read_vtt, write_vtt
 
 HALF_DEFAULT = 2760.0  # 46 min, when a half has no video and no .vtt
 
@@ -68,6 +72,68 @@ def weights(a):
         log(f"downloading {a.model_id} -> {target}")
         snapshot_download(a.model_id, local_dir=target)
     return target
+
+
+def mmss(sec):
+    sec = int(sec)
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
+
+def consolidate(work):
+    """(v8.30) the .part of a half + the parts of the runs that went on after a stop (<work>.seg<start>) -> one .part"""
+    segs = sorted(glob.glob(glob.escape(work) + ".seg*"), key=lambda p: int(p.rsplit(".seg", 1)[1]))
+    if not segs:
+        return
+    cues = read_vtt(work) if os.path.exists(work) else []
+    for p in segs:
+        start = int(p.rsplit(".seg", 1)[1])
+        cues = [c for c in cues if c["start"] < start] + read_vtt(p)
+    tmp = work + ".tmp"
+    write_vtt(tmp, cues)
+    os.replace(tmp, work)
+    for p in segs:
+        os.remove(p)
+
+
+def tail_words(cues, n=60):
+    return " ".join(" ".join(c["text"] for c in cues if c["text"]).split()[-n:])
+
+
+class Progress(threading.Thread):
+    """(v8.30) SoccerNarrate runs quiet: every `every` s, how far the half is (it writes its .vtt second by second)."""
+
+    def __init__(self, path, half, start, total, every=120.0):
+        super().__init__(daemon=True)
+        self.path, self.half, self.start_s, self.total, self.every = path, half, start, total, every
+        self.done = threading.Event()
+
+    def run(self):
+        t0 = time.time()
+        while not self.done.wait(self.every):
+            try:
+                covered = coverage(read_vtt(self.path))[0] if os.path.exists(self.path) else self.start_s
+            except Exception:
+                continue
+            new, spent = covered - self.start_s, time.time() - t0
+            if new > 0:
+                rate = spent / new
+                log(f"  half {self.half}: {mmss(covered)} / {mmss(self.total)} of the video done, {rate:.2f} s per "
+                    f"video second, about {(self.total - covered) * rate / 60:.0f} min left")
+
+
+def save_timing(out_yes, half, seg, gpu):
+    """(v8.30) <out>/yes/<half>_timing.json: compute time per video second (the live claim needs it below 1)."""
+    path = os.path.join(out_yes, f"{half}_timing.json")
+    t = json.load(open(path)) if os.path.exists(path) else {"half": half, "segments": []}
+    t["segments"] = [x for x in t["segments"] if x["start"] < seg["start"]] + [seg]
+    t["gpu"] = gpu
+    t["video_s"] = round(sum(x["end"] - x["start"] for x in t["segments"]), 1)
+    t["compute_s"] = round(sum(x["compute_s"] for x in t["segments"]), 1)
+    t["s_per_video_s"] = round(t["compute_s"] / t["video_s"], 3) if t["video_s"] else None
+    t["resumed_at"] = [x["start"] for x in t["segments"] if x["start"] > 0]
+    with open(path, "w") as f:
+        json.dump(t, f, indent=1)
+    return t
 
 
 def run_yes(a, pk, game, out_yes):
@@ -104,23 +170,49 @@ def run_yes(a, pk, game, out_yes):
                 res[half] = (vtt, vsec or expected)
                 continue
         if backend is None:
-            backend = (RY.FakeBackend() if a.yes == "fake" else RY.SoccerNarrateBackend(a.sn_repo, weights(a)))
+            backend = (RY.FakeBackend(crash_after=a.fake_crash_after) if a.yes == "fake"
+                       else RY.SoccerNarrateBackend(a.sn_repo, weights(a)))
             if previous:
                 log(f"roster in the previous text: {backend.count_tokens(previous)} tokens")
         seed = RY.stable_int(f"{a.seed}|{game}|{half}") % (2 ** 31)
         query = RY.pick_query(a.seed, f"test/pipeline/{game}", half)
         work = vtt + ".part"
+        if a.overwrite:
+            for p in glob.glob(glob.escape(work) + "*"):
+                os.remove(p)
+        consolidate(work)
+        start, prev = 0, previous
         if os.path.exists(work):
-            os.remove(work)
-        log(f"half {half}: yes flow on {video or '(fake, no video)'} ({expected / 60:.1f} min, query '{query}')")
+            old = read_vtt(work)
+            done = int(coverage(old)[0])
+            if a.resume and 30 <= done < expected - 2:
+                # (v8.30) go on where the run before stopped (Colab disconnect): the streaming state is lost, the
+                # model gets the roster + the last words it said as its previous text
+                start = done
+                prev = (previous + "\n" + tail_words([c for c in old if c["start"] < done])).strip()
+            else:
+                os.remove(work)
+        out_file = f"{work}.seg{start}" if start else work
+        log(f"half {half}: yes flow on {video or '(fake, no video)'} ({expected / 60:.1f} min, query '{query}')"
+            + (f", GOING ON from {mmss(start)} (the run before stopped there)" if start else ""))
+        prog = Progress(out_file, half, start, expected, a.progress_every)
+        prog.start()
         t0 = time.time()
-        backend.run(video, work, query, previous, expected, seed)
+        try:
+            backend.run(video, out_file, query, prev, expected - start, seed, start=start)
+        finally:
+            prog.done.set()
+        spent = time.time() - t0
+        consolidate(work)
         ok, covered, n = RY.is_complete(work, expected)
+        tm = save_timing(out_yes, half, {"start": start, "end": round(covered, 1), "compute_s": round(spent, 1)},
+                         backend.gpu())
         if not ok:
             raise SystemExit(f"half {half}: the yes flow covers {covered:.0f} s of {expected:.0f} s ({n} cues): "
                              f"see the log above; run again")
         os.replace(work, vtt)
-        log(f"half {half}: {covered:.0f} s of commentary in {time.time() - t0:.0f} s -> {vtt}")
+        log(f"half {half}: {covered:.0f} s of commentary in {spent:.0f} s -> {vtt} | {tm['s_per_video_s']} s of "
+            f"compute per video second on {tm['gpu']} (< 1 = faster than real time)")
         res[half] = (vtt, vsec or expected)
     return res
 
@@ -175,6 +267,8 @@ def main(a):
 
     yes = run_yes(a, pk, game, os.path.join(a.out, "yes"))
     if a.only_yes:  # (v8.29) step 1 of the comparison: the yes flow alone, checked against the real match
+        if a.no_check:
+            return
         from pipeline import check_yes as CY
         args = ["--vtt_dir", os.path.join(a.out, "yes"), "--metadata", a.metadata, "--out",
                 os.path.join(a.out, "check_yes"), "--halves", *map(str, a.halves), "--duration", str(a.duration)]
@@ -216,7 +310,7 @@ def main(a):
     os.makedirs(tl_dir, exist_ok=True)
     timeline = os.path.join(tl_dir, "commentary_timeline.json")
     with open(timeline, "w", encoding="utf-8") as f:
-        json.dump({"game": game, "pipeline": "test_pipeline v8.29", "live": True, "policy": a.policy,
+        json.dump({"game": game, "pipeline": "test_pipeline v8.30", "live": True, "policy": a.policy,
                    "half_lengths": [int(x) for x in half_lens], "wps": 2.6, "gap": 0.3, "comments": comments},
                   f, indent=1, ensure_ascii=False)
     with open(os.path.join(tl_dir, "commentary_timeline.txt"), "w", encoding="utf-8") as f:
@@ -290,6 +384,12 @@ def parser():
                    help="(v8.29) the yes flow alone, then pipeline/check_yes.py against the real match (no no flow)")
     p.add_argument("--labels_dir", default=None, help="--only_yes, SoccerNet game: folder with Labels-v2.json")
     p.add_argument("--offset", default="", help="--only_yes: video second = match second + offset, e.g. '1=35,2=10'")
+    p.add_argument("--no_check", action="store_true", help="(v8.30) --only_yes without the check (halves run in "
+                                                           "parallel: check once both are done)")
+    p.add_argument("--no_resume", dest="resume", action="store_false",
+                   help="(v8.30) after a stop, run the half again from 0 s instead of going on where it stopped")
+    p.add_argument("--progress_every", type=float, default=120.0, help="(v8.30) s between two progress lines")
+    p.add_argument("--fake_crash_after", type=int, default=0, help="--yes fake: stop after N s (test of the resume)")
     return p
 
 

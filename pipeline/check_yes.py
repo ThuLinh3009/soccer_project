@@ -47,6 +47,7 @@ usage
 import bisect
 import csv
 import datetime
+import glob
 import json
 import os
 import re
@@ -589,6 +590,16 @@ def write_summary(a, per_half, offsets, source, cover, have_truth):
          f"[v − {a.before:.0f} s, v + {a.after:.0f} s].",
          "- Độ lệch video so với đồng hồ trận (giây video = giây trận + độ lệch): " +
          ", ".join(f"hiệp {h}: {o:+.0f} s ({n})" for h, (o, n) in offsets.items()), ""]
+    timing = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(glob.escape(a.vtt_dir), "*_timing.json")))]
+    if timing:  # (v8.30) written by pipeline/test_pipeline.py
+        L += ["## Tốc độ của SoccerNarrate", "",
+              "| Hiệp | GPU | Video đã chạy | Thời gian tính | Giây tính / giây video | Chạy tiếp sau khi ngắt tại |",
+              "|---|---|---|---|---|---|"]
+        for t in timing:
+            L.append(f"| {t['half']} | {t.get('gpu', '')} | {t['video_s'] / 60:.1f} phút | {t['compute_s'] / 60:.1f} phút "
+                     f"| {t['s_per_video_s']} | {', '.join(fmt(x) for x in t.get('resumed_at', [])) or '-'} |")
+        L += ["", "Dưới 1 = nhanh hơn thời gian thực (cần cho bình luận trực tiếp). Phần chạy dở trước khi bị ngắt "
+                  "không được tính giờ.", ""]
     for half, d in per_half.items():
         truth, yes, bg, st = d["truth"], d["yes"], d["bg"], d["stats"]
         L += [f"## Hiệp {half} (đã chạy {d['end'] / 60:.1f} phút video)", "",

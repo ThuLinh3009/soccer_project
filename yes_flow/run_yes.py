@@ -123,13 +123,15 @@ class SoccerNarrateBackend:
         import torch
         return torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
 
-    def run(self, video, out_vtt, query, previous_text, duration, seed):
+    def run(self, video, out_vtt, query, previous_text, duration, seed, start=0):
+        """start (v8.30): first second of the video (chunks of 1 s are skipped), to go on after a stop."""
         from transformers import set_seed
         set_seed(seed)
         self.streaming_inference(
             model_path=self.model_path, model_base=self.model_base, model=self.model, processor=self.processor,
             video_path=video, output_dir=out_vtt, window_size=16, chunk_duration=1, text_round=16,
-            previous_text=previous_text, pos_mode="shrink", all_text=False, skip_first_chunk=0, recompute=False,
+            previous_text=previous_text, pos_mode="shrink", all_text=False, skip_first_chunk=int(start),
+            recompute=False,
             text_sink=512, text_sliding_window=512, temperature=0.9, duration=duration, query=query,
             repetition_penalty=1.05, quiet=True, emit_json=False)
 
@@ -152,15 +154,15 @@ class FakeBackend:
     def gpu(self):
         return "fake"
 
-    def run(self, video, out_vtt, query, previous_text, duration, seed):
-        rng = random.Random(seed)
+    def run(self, video, out_vtt, query, previous_text, duration, seed, start=0):
+        rng = random.Random(seed + int(start))
         names = re.findall(r"\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\b(?= in goal| at the back| in midfield| up front|,| and)",
                            previous_text or "")
         names = [n.split()[-1] for n in names if n not in ("The", "On")] or []
         with open(out_vtt, "w", encoding="utf-8") as f:
             f.write("WEBVTT\n\n")
         n = int(duration + 0.999)
-        for i in range(n):
+        for i in range(int(start), int(start) + n):
             if self.crash_after and self.seconds_done >= self.crash_after:
                 print(f"\nFAKE CRASH after {self.seconds_done} s of video (test of the resume)", flush=True)
                 os._exit(3)
