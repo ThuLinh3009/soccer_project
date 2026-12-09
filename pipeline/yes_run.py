@@ -1,4 +1,4 @@
-"""YES flow only (v8.31): SoccerNarrate-7B on the video of one match, nothing else.
+"""YES flow only (v8.32): SoccerNarrate-7B on the video of one match, nothing else.
 
 No metadata, no roster, no check, no no flow: the model as its authors run it (yes_flow/run_yes.py SoccerNarrateBackend:
 same decoding as their benchmark script), on each half of the match.
@@ -73,6 +73,32 @@ def write_txt(vtt, txt, half):
     return len(cues), spoken, len(lines)
 
 
+def save_timing(tpath, half, h):
+    """(v8.32) halves run in parallel by other processes write the same timing.json: under a lock file, re-read it
+    and change only this half."""
+    lock = tpath + ".lock"
+    for _ in range(600):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if time.time() - os.path.getmtime(lock) > 60:  # left by a killed process
+                os.remove(lock)
+            time.sleep(0.1)
+    else:
+        fd = None
+    try:
+        now = json.load(open(tpath)) if os.path.exists(tpath) else {}
+        now[str(half)] = h
+        with open(tpath + f".tmp{half}", "w") as f:
+            json.dump(now, f, indent=1)
+        os.replace(tpath + f".tmp{half}", tpath)
+    finally:
+        if fd is not None:
+            os.close(fd)
+            os.remove(lock)
+
+
 def main(a):
     os.makedirs(a.out, exist_ok=True)
     game = os.path.basename(os.path.normpath(a.video_dir or "fake"))
@@ -132,8 +158,7 @@ def main(a):
         h["compute_s"] = round(sum(x["compute_s"] for x in h["segments"]), 1)
         h["s_per_video_s"] = round(h["compute_s"] / h["video_s"], 3) if h["video_s"] else None
         h["resumed_at"] = [x["start"] for x in h["segments"] if x["start"] > 0]
-        with open(tpath, "w") as f:
-            json.dump(timing, f, indent=1)
+        save_timing(tpath, half, h)
         if not ok:
             raise SystemExit(f"half {half}: the model covers {covered:.0f} s of {expected:.0f} s ({n} cues): see the "
                              f"log above; run the same command again to go on")

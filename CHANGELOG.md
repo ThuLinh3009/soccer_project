@@ -3,6 +3,26 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.32 (2026-12-09)
+**Luồng YES (SoccerNarrate-7B) cho trận Brazil–Norway trên máy ảo thuê FPT AI Factory** (1 × RTX PRO 6000 Blackwell 96 GB, Ubuntu 24.04). Chạy model giống `pipeline/yes_run.py` của v8.31: chỉ video, không metadata.
+
+- **`scripts/fpt_yes_run.sh` (mới):** một lệnh làm từ đầu đến cuối, chạy lại được sau mọi lần dừng.
+  1. kiểm tra GPU;
+  2. kiểm tra video `1_720p.mp4`, `2_720p.mp4`;
+  3. cài gói hệ thống và trình biên dịch CUDA 12.8, chỉ khi chưa có. Trình biên dịch chỉ dùng khi flash-attn dựng sẵn không chạy trên GPU này (Blackwell sm_120);
+  4. môi trường Python bằng `paper/server/setup_env.sh infer` (torch 2.7.1 bản CUDA 12.8, transformers 4.57.1, flash-attn 2.8.3);
+  5. tải weight;
+  6. kiểm tra môi trường (`ALL OK`);
+  7. chạy 2 hiệp song song (GPU từ 70 GB) và báo tiến độ mỗi 2 phút;
+  8. in tốc độ và 20 câu đầu mỗi hiệp, nén `yes_output.tgz`.
+  - `DURATION=600` để thử 10 phút mỗi hiệp. Chạy lại với `DURATION=0` thì tiếp từ phút 10.
+- **Sửa `pipeline/yes_run.py`:** khi 2 hiệp chạy song song, hai tiến trình ghi đè `timing.json` của nhau nên mất số liệu một hiệp (lỗi này cũng có trong notebook v8.31). Giờ việc ghi có khóa file: đọc lại file rồi chỉ sửa phần của hiệp mình.
+- Các notebook đổi tên sang `_v8.32`; output của notebook ở `video_test/output/yes_v8.32/`.
+- **Đã thử trên máy** (backend giả, `FAKE=1`):
+  - chạy lần lượt 2 hiệp × 120 giây, rồi chạy song song lên 180 giây: cả hai hiệp tiếp từ 02:00;
+  - 2 hiệp ghi `timing.json` cùng lúc: 3/3 lần đủ cả hai hiệp.
+- **Chưa thử trên GPU thật:** bước 3–6 (cài CUDA, dựng môi trường, có thể phải build flash-attn cho sm_120).
+
 ## v8.31 (2026-12-09)
 **Pipeline chỉ luồng YES cho trận Brazil 1–2 Norway (World Cup 2026):** SoccerNarrate-7B chạy trên video, đúng như tác giả chạy. Không dùng metadata, không có đội hình trong đầu vào, không có luồng NO, chưa chấm điểm.
 
