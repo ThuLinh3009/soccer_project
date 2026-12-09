@@ -3,6 +3,23 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.33 (2026-12-09)
+**Kiểm tra lại các giả định cho máy ảo FPT RTX PRO 6000; script chỉ cài trình biên dịch CUDA khi thật sự cần.**
+
+- **Đã kiểm tra flash-attn trên RTX PRO 6000 (Blackwell, sm_120)** bằng cách tải bản dựng sẵn `flash_attn-2.8.3+cu12torch2.7cxx11abiTRUE-cp311` (bản `setup_env.sh` cài), rồi đọc các khối mã GPU trong file `.so`:
+  - có mã cho **sm_80, sm_90, sm_100 và sm_120**, mỗi loại đủ 72/72 khối;
+  - khớp với code của họ: bản 2.8.3 được dựng bằng CUDA 12.9.1, danh sách kiến trúc mặc định là `80;90;100;120`;
+  - nên trên RTX PRO 6000, H100 hay B300 **không cần tự build flash-attn**. Các lỗi build sm_120 được báo trên GitHub (nvcc crash ở kernel backward) chỉ xảy ra khi tự build.
+- **`scripts/fpt_yes_run.sh`:**
+  - bỏ việc luôn cài `cuda-toolkit-12-8`. Image Blackwell của FPT có CUDA 13.1, nên bản cũ sẽ cài thêm vài GB không cần thiết;
+  - giờ chỉ cài CUDA 12.8 rồi chạy lại khi bước dựng môi trường thất bại (tức là phải build flash-attn);
+  - output ở `/data/output/yes_v8.33/`.
+- **Thông tin FPT đã đọc trong tài liệu của họ** (docs.fptcloud.com):
+  - đăng nhập bằng user `root`;
+  - máy có ổ NVMe tạm vẫn bị **tính tiền khi đã tắt**: phải xóa máy để dừng tính tiền;
+  - với ổ NVMe tạm, IP công khai (floating IP) có thể phải gán sau khi tạo, với cổng 22 → 22.
+- Các notebook đổi tên sang `_v8.33`.
+
 ## v8.32 (2026-12-09)
 **Luồng YES (SoccerNarrate-7B) cho trận Brazil–Norway trên máy ảo thuê FPT AI Factory** (1 × RTX PRO 6000 Blackwell 96 GB, Ubuntu 24.04). Chạy model giống `pipeline/yes_run.py` của v8.31: chỉ video, không metadata.
 

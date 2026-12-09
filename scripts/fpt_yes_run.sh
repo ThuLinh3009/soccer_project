@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# YES flow only (v8.32): SoccerNarrate-7B on the video of one match, on a rented Linux GPU VM
+# YES flow only (v8.33): SoccerNarrate-7B on the video of one match, on a rented Linux GPU VM
 # (FPT AI Factory: 1x RTX PRO 6000 Blackwell 96 GB, image "Ubuntu 24.04 for Blackwell GPU"). Same model run as
 # pipeline/yes_run.py on Colab (v8.31): video only, no metadata, no check, no NO flow.
 #
@@ -14,8 +14,8 @@
 # Run the same command again after any stop: what is installed is kept, a half done is skipped, a half stopped in
 # the middle goes on from its last second.
 #
-# Steps: 1 GPU | 2 video | 3 system packages + CUDA 12.8 compiler (only used if flash-attn has to be built for this
-# GPU) | 4 Python env (paper/server/setup_env.sh infer: torch 2.7.1 cu128, transformers 4.57.1, flash-attn 2.8.3)
+# Steps: 1 GPU | 2 video | 3 system packages | 4 Python env (+ CUDA 12.8 compiler only if flash-attn has to be built)
+# | (paper/server/setup_env.sh infer: torch 2.7.1 cu128, transformers 4.57.1, flash-attn 2.8.3)
 # | 5 weights JiaZihan1/SoccerNarrate-7B | 6 checks (ALL OK) | 7 model on the halves (in parallel if >= 70 GB)
 # | 8 output.
 # Local test without GPU or model: FAKE=1 DURATION=120 DATA=/tmp/x VIDEO_DIR=... bash scripts/fpt_yes_run.sh
@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 export DATA=${DATA:-/data}
 GAME=${GAME:-"2026-07-05 - Brazil 1 - 2 Norway"}
 VIDEO_DIR=${VIDEO_DIR:-$DATA/video/$GAME}
-OUT=${OUT:-$DATA/output/yes_v8.32/$GAME}
+OUT=${OUT:-$DATA/output/yes_v8.33/$GAME}
 DURATION=${DURATION:-0}
 HALVES=${HALVES:-"1 2"}
 PARALLEL=${PARALLEL:-auto}          # auto = halves in parallel if the GPU has >= 70 GB; 1 / 0
@@ -52,7 +52,7 @@ for h in $HALVES; do
 done
 
 if [ "$FAKE" != 1 ]; then
-  echo "== 3. system packages + CUDA 12.8 compiler"
+  echo "== 3. system packages"
   need=""
   for c in git ffmpeg unzip tmux gcc g++ make curl wget; do command -v $c >/dev/null || need="$need $c"; done
   if [ -n "$need" ]; then
@@ -60,29 +60,37 @@ if [ "$FAKE" != 1 ]; then
     $SUDO apt-get update -qq
     $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ffmpeg unzip tmux build-essential curl wget >/dev/null
   fi
-  # torch 2.7.1 is built with CUDA 12.8: a flash-attn build for this GPU needs nvcc 12.8 or 12.9 (not 13)
-  CUDA_DIR=""
-  for d in /usr/local/cuda-12.8 /usr/local/cuda-12.9 /usr/local/cuda; do
-    if [ -x "$d/bin/nvcc" ] && "$d/bin/nvcc" --version | grep -qE "release 12\.(8|9)"; then CUDA_DIR=$d; break; fi
-  done
-  if [ -z "$CUDA_DIR" ]; then
-    echo "installing cuda-toolkit-12-8 (about 5 min; the driver is not touched)"
+
+  # (v8.33) Only if the prebuilt flash-attn does not run and has to be built: torch 2.7.1 is built with CUDA 12.8, so
+  # the build needs nvcc 12.8 or 12.9 (the FPT Blackwell image has CUDA 13.1: torch refuses it). Checked 2026-12-09:
+  # the prebuilt flash-attn 2.8.3 wheel (cu12torch2.7, built with CUDA 12.9.1) has sm_80/90/100/120 code, so on an
+  # RTX PRO 6000 (sm_120), H100 or B300 this is not expected to be used.
+  cuda128() {
+    local d
+    for d in /usr/local/cuda-12.8 /usr/local/cuda-12.9 /usr/local/cuda; do
+      if [ -x "$d/bin/nvcc" ] && "$d/bin/nvcc" --version | grep -qE "release 12\.(8|9)"; then
+        export CUDA_HOME=$d PATH="$d/bin:$PATH"; return 0; fi
+    done
+    echo "installing cuda-toolkit-12-8 (about 5 min, several GB; the driver is not touched)"
     . /etc/os-release
     wget -q "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu${VERSION_ID//./}/x86_64/cuda-keyring_1.1-1_all.deb" -O /tmp/cuda-keyring.deb
     $SUDO dpkg -i /tmp/cuda-keyring.deb >/dev/null
     $SUDO apt-get update -qq
     $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cuda-toolkit-12-8 >/dev/null
-    CUDA_DIR=/usr/local/cuda-12.8
-  fi
-  export CUDA_HOME=$CUDA_DIR PATH="$CUDA_DIR/bin:$PATH"
-  nvcc --version | tail -2 | head -1
+    export CUDA_HOME=/usr/local/cuda-12.8 PATH="/usr/local/cuda-12.8/bin:$PATH"
+  }
   export MAX_JOBS=${MAX_JOBS:-$(( $(nproc) / 2 > 4 ? $(nproc) / 2 : 4 ))}
 
-  echo "== 4. Python env (first time 10-20 min; +30-60 min if flash-attn has to be built for this GPU)"
+  echo "== 4. Python env (first time 10-20 min)"
   if [ -f "$INFER_VENV/.ready" ]; then
     echo "already installed: $INFER_VENV"
   else
-    bash paper/server/setup_env.sh infer
+    if ! bash paper/server/setup_env.sh infer; then
+      echo "setup failed (see above): if it was the flash-attn build, again with the CUDA 12.8 compiler (+30-60 min)"
+      cuda128
+      nvcc --version | tail -2 | head -1
+      bash paper/server/setup_env.sh infer
+    fi
     touch "$INFER_VENV/.ready"
   fi
 
