@@ -3,6 +3,34 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.31 (2026-12-09)
+**Pipeline chỉ luồng YES cho trận Brazil 1–2 Norway (World Cup 2026):** SoccerNarrate-7B chạy trên video, đúng như tác giả chạy. Không dùng metadata, không có đội hình trong đầu vào, không có luồng NO, chưa chấm điểm.
+
+- **`pipeline/yes_run.py` (mới):**
+  - **Đầu vào:** thư mục video (`1_720p.mp4`, `2_720p.mp4`).
+  - **Đầu ra:**
+    - `<hiệp>_720p.vtt`: mỗi giây một dòng, định dạng gốc của SoccerNarrate;
+    - `<hiệp>_720p.txt`: ghép thành câu, kèm giờ trong video (`mm:ss`), để đọc và đối chiếu với video;
+    - `timing.json`: số giây tính cho 1 giây video, GPU, các điểm chạy tiếp.
+  - Giải mã giống script benchmark của họ (`SoccerNarrateBackend`); previous text rỗng.
+  - **Hiệp bị ngắt giữa chừng:** chạy lại thì tiếp từ giây đã có; model nhận lại những câu cuối nó đã nói. Hiệp đã xong không chạy lại (`--overwrite` để chạy lại).
+  - **Hiệp đã chạy ngắn hơn yêu cầu** (ví dụ bản thử 10 phút): chạy tiếp từ cuối của nó.
+  - Báo tiến độ mỗi 2 phút. `--fake` để thử không cần model.
+- **Notebook mới `notebooks/colab_yes_brazil_norway_v8.31.ipynb`** (A100), 6 cell:
+  1. cấu hình;
+  2. Drive, code, tìm video 720p, kiểm tra GPU (T4 thì dừng);
+  3. cài môi trường;
+  4. lấy weight từ cache;
+  5. chạy nền và báo tiến độ (2 hiệp song song nếu GPU từ 70 GB trở lên);
+  6. tốc độ, 60 câu đầu mỗi hiệp, nén thành `yes_output_v8.31.zip`.
+  - Kết quả ở `video_test/output/yes_v8.31/<trận>/`.
+- Các notebook khác đổi tên sang `_v8.31`.
+- **Đã thử trên máy** (backend giả):
+  - bị ngắt ở giây 250, chạy lại thì tiếp từ 04:10, đủ 600 giây không thiếu không trùng;
+  - chạy lại lần nữa thì bỏ qua (đã xong);
+  - từ file `.vtt` thật của SoccerNarrate (Man City–Chelsea hiệp 1), file `.txt` có 413 câu từ 2838 giây có lời;
+  - cú pháp mọi cell đã kiểm tra bằng bộ chuyển đổi của IPython.
+
 ## v8.30 (2026-12-09)
 **Chạy luồng YES trên cả trận Brazil–Norway trên Colab và lấy toàn bộ kết quả.** Mỗi hiệp mất khoảng 2 giờ trên L4, nên cần chạy tiếp được sau khi bị ngắt, có báo tiến độ và có đo tốc độ.
 
