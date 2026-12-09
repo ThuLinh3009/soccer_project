@@ -3,6 +3,69 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.29 (2026-12-09)
+**Bước 1 của so sánh: chỉ chạy luồng YES (SoccerNarrate) rồi kiểm tra với diễn biến thật của trận.** Chưa chạy luồng NO. Mục đích: xem SoccerNarrate có bắt đúng sự kiện không, có bỏ lỡ sự kiện nào không, và câu nền có đúng không.
+
+- **`pipeline/check_yes.py` (mới).**
+  - **Đầu vào:** file `.vtt` của SoccerNarrate và metadata của trận.
+  - **Đáp án** (chỉ dùng để chấm, pipeline không đọc):
+    - **FIFA:** `metadata/<trận>/raw/timeline.json`. Giờ của từng sự kiện tính tới giây, bằng dấu thời gian trừ giờ bắt đầu hiệp; đội và cầu thủ lấy từ `events.csv`. Nếu không có `raw/` thì dùng `events.csv` (chỉ chính xác tới phút).
+    - **SoccerNet:** `Labels-v2.json` (17 lớp, theo giờ video), cộng `Labels-caption.json` cho thay người.
+  - **Độ lệch video so với đồng hồ trận:**
+    - với FIFA, tự tìm độ lệch khớp nhiều sự kiện nhất (lấy giá trị giữa của khoảng hoà điểm), hoặc nhập tay bằng `--offset 1=20,2=15`;
+    - với Labels-v2, độ lệch bằng 0.
+  - **Sự kiện:**
+    - sự kiện thật ở giây v được tính là **bắt được** nếu SoccerNarrate nói đúng loại đó trong [v − 10 s, v + 20 s] (recall, độ trễ);
+    - mỗi câu sự kiện được tính là **có thật** nếu có sự kiện thật cùng loại ở gần (precision);
+    - câu hô bàn thắng chỉ đúng khi có bàn thắng thật;
+    - FIFA không ghi đủ mọi loại sự kiện (ném biên, phát bóng, đá phạt, phần lớn phạm lỗi), nên câu thuộc các loại này được đánh dấu `CHECK` (cần xem video), không tính là sai.
+  - **Câu nền** (mọi câu ngoài câu sự kiện), kiểm tra các thông tin sau:
+    - **tên:** có trong trận không, cầu thủ có đang trên sân lúc đó không;
+    - **tỉ số:** "2-1", "goalless", "all square", "<đội> lead", so với tỉ số thật tại giây đó;
+    - **đồng hồ:** "30th minute", "20 minutes gone", "ten minutes left", lệch quá 3 phút là sai;
+    - **giải đấu:** ví dụ "this Premier League game" trong một trận World Cup;
+    - **sân;**
+    - **đội khác;**
+    - **lịch sử, kỷ lục, chuyển nhượng:** không kiểm được bằng dữ liệu trận.
+
+    Mỗi câu được kết luận: `WRONG` > `DOUBT` > `OK` > `UNVERIFIABLE` > `PLAY` (chỉ mô tả lối chơi, phải xem video).
+  - **Kết quả:**
+    - `summary.md`;
+    - `yes_review.txt`: toàn bộ lời SoccerNarrate theo giờ video kèm kết luận, có chèn các sự kiện bị bỏ lỡ;
+    - `events_truth.csv`;
+    - `events_yes.csv`, có cột `manual` để ghi tay sau khi xem video;
+    - `background.csv`.
+- **`pipeline/test_pipeline.py`:** thêm `--only_yes`. Chạy luồng YES (dùng lại `.vtt` nếu đã có), rồi chạy `check_yes`, kết quả ghi vào `<out>/check_yes/`. Có thêm `--labels_dir` và `--offset`.
+- **`yes_flow/event_lines.py`:**
+  - mỗi câu sự kiện có thêm `t_last` (giây của cue cuối), để tách phần câu nền;
+  - các từ chỉ số ("Twelve minutes gone") không còn bị coi là tên.
+- **Notebook mới `notebooks/colab_yes_only_v8.29.ipynb`:**
+  - cell 2 tìm các `.vtt` đã chạy trước đó trên Drive (ví dụ bản 10 phút của v8.28) và dùng lại nếu đủ dài; khi đó không cần GPU (bỏ qua cell 3–4);
+  - cell 5 chạy `--only_yes`;
+  - cell 6 hiện `summary.md` và `yes_review.txt`;
+  - cell 7 kiểm tra lại với độ lệch tự nhập.
+- Notebook test pipeline đổi tên thành `colab_test_pipeline_sn_v8.29.ipynb`, kết quả ghi vào `output/test_pipeline_v8.29/`. Các notebook khác chỉ đổi tên sang `_v8.29`.
+- **Đã thử trên máy:**
+  - **Man City 3–0 Chelsea**, file `.vtt` thật của SoccerNarrate, đáp án Labels-v2:
+
+    | | Hiệp 1 | Hiệp 2 |
+    |---|---|---|
+    | Sự kiện thật bắt được (mọi loại) | 26/108 (24%) | 25/121 (21%) |
+    | Bàn thắng bắt được | 1/1 | 0/2 |
+    | Thẻ vàng bắt được | 1/2 | 4/4 |
+    | Câu hô bàn thắng có thật | 1/1 | 0/7 |
+    | Câu nền có thông tin sai | 140/410 câu (34%) | 60/361 câu (17%) |
+    | Câu nền chỉ mô tả lối chơi (phải xem video) | 31% | 38% |
+
+    - Tên bị đánh dấu sai đúng với thực tế: Otamendi, De Bruyne và Pedro chưa có mặt ở hai đội ngày 16/08/2015; Courtois bị treo giò; trọng tài là Atkinson, không phải Clattenburg.
+    - Ném biên, bóng ra ngoài và phá bóng gần như không được bình luận (0–13%).
+  - **Brazil–Norway**, file `.vtt` giả: lệch 20 s, có sự kiện thật, một bàn thắng giả, và câu nền đúng / sai biết trước. Mọi kết luận khớp, độ lệch tự tìm được là +18 / +20 s.
+  - Pipeline đầy đủ trên Man City–Chelsea cho đúng số của v8.28 (68 / 87 câu sự kiện, 9 / 12 tên đổi thành "the player").
+- **Giới hạn:**
+  - câu `PLAY` và câu `CHECK` chỉ kiểm được bằng cách xem video;
+  - thông tin lịch sử, kỷ lục, chuyển nhượng cần nguồn ngoài;
+  - tên đồng bình luận viên ("Steve") bị tính là tên không có trong trận.
+
 ## v8.28 (2026-12-08)
 **Test pipeline mới cho 1 trận**, chạy như trận đang đá trực tiếp (không biết trước tương lai):
 - **luồng YES:** SoccerNarrate-7B, weight tải từ Hugging Face; **chỉ giữ câu sự kiện**;

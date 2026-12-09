@@ -1,4 +1,4 @@
-"""Test pipeline (v8.28): one match, live, no look-ahead. Video + pre-kickoff metadata -> commentary timeline -> voice.
+"""Test pipeline (v8.29): one match, live, no look-ahead. Video + pre-kickoff metadata -> commentary timeline -> voice.
 
     metadata (crawled before kick-off: crawler/fifa_crawl.py + crawler/prepare_metadata.py, or
     crawler/soccernet_adapter.py for a SoccerNet game)
@@ -28,6 +28,7 @@ usage
     python -m pipeline.test_pipeline --metadata "<metadata>/<match>" --yes vtt --yes_vtt_dir "<folder with 1_720p.vtt>" \
         --out "<out>/<match>"
   any computer, no model at all (test of the chain): --yes fake --duration 300
+  (v8.29) the yes flow alone, checked against the real match (pipeline/check_yes.py -> <out>/check_yes/): --only_yes
 """
 import json
 import os
@@ -173,6 +174,16 @@ def main(a):
         f"referee) | yes {a.yes} | no flow {a.no_llm} | policy {a.policy}")
 
     yes = run_yes(a, pk, game, os.path.join(a.out, "yes"))
+    if a.only_yes:  # (v8.29) step 1 of the comparison: the yes flow alone, checked against the real match
+        from pipeline import check_yes as CY
+        args = ["--vtt_dir", os.path.join(a.out, "yes"), "--metadata", a.metadata, "--out",
+                os.path.join(a.out, "check_yes"), "--halves", *map(str, a.halves), "--duration", str(a.duration)]
+        if a.labels_dir:
+            args += ["--labels_dir", a.labels_dir]
+        if a.offset:
+            args += ["--offset", a.offset]
+        CY.main(CY.parser().parse_args(args))
+        return
     half_lens = [yes[h][1] if h in yes else HALF_DEFAULT for h in (1, 2)]
     pool_path = run_no(a, half_lens, os.path.join(a.out, "no"))
     with open(pool_path, encoding="utf-8") as f:
@@ -205,7 +216,7 @@ def main(a):
     os.makedirs(tl_dir, exist_ok=True)
     timeline = os.path.join(tl_dir, "commentary_timeline.json")
     with open(timeline, "w", encoding="utf-8") as f:
-        json.dump({"game": game, "pipeline": "test_pipeline v8.28", "live": True, "policy": a.policy,
+        json.dump({"game": game, "pipeline": "test_pipeline v8.29", "live": True, "policy": a.policy,
                    "half_lengths": [int(x) for x in half_lens], "wps": 2.6, "gap": 0.3, "comments": comments},
                   f, indent=1, ensure_ascii=False)
     with open(os.path.join(tl_dir, "commentary_timeline.txt"), "w", encoding="utf-8") as f:
@@ -275,6 +286,10 @@ def parser():
     p.add_argument("--tts_end", default=None, help="... to this time (MM:SS)")
     p.add_argument("--python", default=sys.executable, help="Python for the no flow and the voice")
     p.add_argument("--overwrite", action="store_true", help="run the yes flow and the no flow again")
+    p.add_argument("--only_yes", action="store_true",
+                   help="(v8.29) the yes flow alone, then pipeline/check_yes.py against the real match (no no flow)")
+    p.add_argument("--labels_dir", default=None, help="--only_yes, SoccerNet game: folder with Labels-v2.json")
+    p.add_argument("--offset", default="", help="--only_yes: video second = match second + offset, e.g. '1=35,2=10'")
     return p
 
 

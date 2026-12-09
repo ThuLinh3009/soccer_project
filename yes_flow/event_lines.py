@@ -82,6 +82,9 @@ austrian czech polish turkish greek russian ukrainian algerian moroccan egyptian
 mexican american canadian japanese korean australian italian german spanish french english welsh irish scottish dutch
 swiss icelandic finnish danish swedish hungarian romanian bulgarian albanian georgian tunisian malian guinean congolese
 jamaican venezuelan peruvian ecuadorian paraguayan bolivian brazilians argentines italians germans spaniards"""
+# (v8.29) number words said at the start of a sentence ("Twelve minutes gone"): not names
+NUMBER_WORDS = """eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty
+sixty seventy eighty ninety hundred thousand"""
 
 
 def name_checker(pk):
@@ -90,7 +93,8 @@ def name_checker(pk):
         return None
     idx = N.build_index(R.people(pk))
     venue = pk.get("venue", "")
-    stop = N.stop_words([pk["home"]["team"], pk["away"]["team"], venue, venue.split("(")[-1], DEMONYMS])
+    stop = N.stop_words([pk["home"]["team"], pk["away"]["team"], venue, venue.split("(")[-1], DEMONYMS,
+                         NUMBER_WORDS])
     # starts_sentence=False: a line often starts with a name ("Otamendi wanted it first"); common words at the start
     # of a sentence are still kept out by the word lists of names.py
     return lambda text: N.check_text(text, idx, stop, starts_sentence=False)
@@ -138,7 +142,8 @@ def build(cues, pk=None, context=2, follow=3, dedup=10.0, default_infer=0.3):
         used.update(range(first, last + 1))
         text, recs = check(raw) if check else (raw, [])
         infer = cl[last]["infer"] if cl[last]["infer"] is not None else default_infer
-        lines.append({"t": cl[first]["start"], "event_t": cl[i]["start"], "arrive": round(cl[last]["end"] + infer, 3),
+        lines.append({"t": cl[first]["start"], "event_t": cl[i]["start"], "t_last": cl[last]["start"],
+                      "arrive": round(cl[last]["end"] + infer, 3),
                       "text": tidy(text), "raw": raw, "types": types,
                       "priority": min(PRIORITY[x] for x in types), "new_types": new, "names": recs})
         i = last + 1
