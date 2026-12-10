@@ -3,6 +3,17 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.35 (2026-12-10)
+**Cell 6 của notebook `colab_yes_brazil_norway` báo rõ khi chưa có kết quả.**
+
+- **Lỗi:** người dùng chạy cell 6 trên Colab L4 và gặp `FileNotFoundError` khi tạo `yes_output_v8.34.zip`, vì thư mục output trên Drive không tồn tại. Cell 6 tạo zip mà không kiểm tra trước.
+- **Cell 6 giờ in ra trước khi nén:**
+  - thư mục output có tồn tại không;
+  - hiệp nào đã xong (`.vtt`) và hiệp nào đang dở (`.vtt.part`).
+- Chưa có hiệp nào xong thì cell dừng, kèm hướng dẫn: chạy cell 2 → 5, hoặc gửi output của cell 5.
+- Các notebook đổi tên sang `_v8.35`.
+- **Đã thử:** cú pháp mọi cell (bộ chuyển đổi của IPython).
+
 ## v8.34 (2026-12-09)
 **Sửa notebook `colab_yes_brazil_norway`: khi model không chạy được, notebook giấu mất lỗi.**
 
