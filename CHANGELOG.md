@@ -3,6 +3,27 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.36 (2026-12-10)
+**Notebook `colab_yes_brazil_norway`: model ghi kết quả vào ổ của máy Colab, không ghi thẳng lên Drive.**
+
+- **Lỗi thấy trên Colab** (L4, `soccer_project` là lối tắt Drive từ tài khoản Google khác):
+  - model nạp xong rồi dừng ở `FileNotFoundError: .../yes_v8.34/<trận>/1_720p.vtt.part`;
+  - `yes_run.py` đã gọi `os.makedirs(out)` mà không có lỗi, nhưng thư mục `yes_v8.34` không có trên Drive.
+  - Vậy trên lối tắt này, Drive không giữ lại thư mục mới tạo. Ghi kết quả thẳng lên Drive là không an toàn.
+- **Cách làm mới:**
+  - model ghi vào `/content/yes_out/<trận>/`;
+  - cell 5 chép kết quả + log lên Drive mỗi 2 phút. Chép lỗi thì chỉ báo, model vẫn chạy;
+  - cell 2 kiểm tra Drive có ghi được không. Nếu không, notebook vẫn chạy và báo rằng kết quả chỉ nằm trên máy Colab và trong zip tải về;
+  - sang phiên Colab mới, cell 2 lấy lại phần đã chạy từ Drive (nếu có) để chạy tiếp;
+  - cell 6 nén từ `/content/yes_out`, **tải zip thẳng về máy**, rồi thử chép thêm một bản lên Drive.
+- Các notebook đổi tên sang `_v8.36`.
+- **Đã thử:**
+  - cú pháp mọi cell;
+  - phần chép Drive của cell 2 chạy trên thư mục tạm:
+    - lấy lại `.vtt.part` từ "Drive" về máy;
+    - chép kết quả và log lên "Drive";
+    - khi không ghi được Drive thì bỏ qua, không lỗi.
+
 ## v8.35 (2026-12-10)
 **Cell 6 của notebook `colab_yes_brazil_norway` báo rõ khi chưa có kết quả.**
 
