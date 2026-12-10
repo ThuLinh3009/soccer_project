@@ -12,7 +12,7 @@ Code và kết quả phục vụ bài báo. **Mọi code của paper nằm trong
 | `sn_common/` | (v8.25) Phần dùng chung, chép từ `yes_flow/` để `paper/` chạy độc lập: danh sách trận (`lists/`), bản vá tương thích transformers 4.57.1, đọc `.vtt` |
 | `.gitattributes` | File `.sh` luôn xuống dòng kiểu LF, kể cả khi lấy code trên Windows |
 
-Nén dữ liệu trên Drive cho server: `notebooks/colab_pack_dataset_v8.36.ipynb` (người làm paper chạy).
+Nén dữ liệu trên Drive cho server: `notebooks/colab_pack_dataset_v8.37.ipynb` (người làm paper chạy).
 
 ## baseline_yes: chạy SoccerNarrate-7B gốc
 
@@ -36,7 +36,7 @@ Cài đặt của họ được giữ nguyên:
 - `duration` 6000 s (tức là cả hiệp);
 - câu lệnh cho mỗi hiệp chọn ngẫu nhiên trong 10 câu, seed 42.
 
-### Chạy trên Colab A100 (v8.16): `notebooks/colab_sn_test45_v8.36.ipynb`
+### Chạy trên Colab A100 (v8.16): `notebooks/colab_sn_test45_v8.37.ipynb`
 
 Notebook làm đúng theo README của repo gốc:
 1. clone `SoccerNarrate`;

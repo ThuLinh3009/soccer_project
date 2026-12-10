@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# YES flow only (v8.36): SoccerNarrate-7B on the video of one match, on a rented Linux GPU VM
-# (FPT AI Factory: 1x RTX PRO 6000 Blackwell 96 GB, image "Ubuntu 24.04 for Blackwell GPU"). Same model run as
+# YES flow only (v8.37): SoccerNarrate-7B on the video of one match, on a rented Linux GPU VM
+# (FPT AI Factory H100 / RTX PRO 6000; RunPod L40S / RTX PRO 6000 with DATA=/workspace/data). Same model run as
 # pipeline/yes_run.py on Colab (v8.31): video only, no metadata, no check, no NO flow.
 #
 #   tmux new -s yes                                  # always in tmux: a lost SSH does not stop the run
@@ -21,10 +21,13 @@
 # Local test without GPU or model: FAKE=1 DURATION=120 DATA=/tmp/x VIDEO_DIR=... bash scripts/fpt_yes_run.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export DATA=${DATA:-/data}
+export DATA=${DATA:-/data}            # RunPod: DATA=/workspace/data (only /workspace is kept when the pod stops)
+# (v8.37) uv's Python and cache under $DATA too: on RunPod the rest of the disk is wiped when the pod stops, and a venv
+# whose Python was there would be broken.
+export UV_PYTHON_INSTALL_DIR=${UV_PYTHON_INSTALL_DIR:-$DATA/uv/python} UV_CACHE_DIR=${UV_CACHE_DIR:-$DATA/uv/cache}
 GAME=${GAME:-"2026-07-05 - Brazil 1 - 2 Norway"}
 VIDEO_DIR=${VIDEO_DIR:-$DATA/video/$GAME}
-OUT=${OUT:-$DATA/output/yes_v8.36/$GAME}
+OUT=${OUT:-$DATA/output/yes_v8.37/$GAME}
 DURATION=${DURATION:-0}
 HALVES=${HALVES:-"1 2"}
 PARALLEL=${PARALLEL:-auto}          # auto = halves in parallel if the GPU has >= 70 GB; 1 / 0
@@ -61,7 +64,7 @@ if [ "$FAKE" != 1 ]; then
     $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ffmpeg unzip tmux build-essential curl wget >/dev/null
   fi
 
-  # (v8.36) Only if the prebuilt flash-attn does not run and has to be built: torch 2.7.1 is built with CUDA 12.8, so
+  # (v8.33) Only if the prebuilt flash-attn does not run and has to be built: torch 2.7.1 is built with CUDA 12.8, so
   # the build needs nvcc 12.8 or 12.9 (the FPT Blackwell image has CUDA 13.1: torch refuses it). Checked 2026-12-09:
   # the prebuilt flash-attn 2.8.3 wheel (cu12torch2.7, built with CUDA 12.9.1) has sm_80/90/100/120 code, so on an
   # RTX PRO 6000 (sm_120), H100 or B300 this is not expected to be used.
@@ -82,7 +85,7 @@ if [ "$FAKE" != 1 ]; then
   export MAX_JOBS=${MAX_JOBS:-$(( $(nproc) / 2 > 4 ? $(nproc) / 2 : 4 ))}
 
   echo "== 4. Python env (first time 10-20 min)"
-  if [ -f "$INFER_VENV/.ready" ]; then
+  if [ -f "$INFER_VENV/.ready" ] && "$PY" -c "import torch, flash_attn, transformers" 2>/dev/null; then
     echo "already installed: $INFER_VENV"
   else
     if ! bash paper/server/setup_env.sh infer; then

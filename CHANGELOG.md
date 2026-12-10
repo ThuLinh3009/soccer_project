@@ -3,6 +3,16 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.37 (2026-12-10)
+**`scripts/fpt_yes_run.sh` chạy được trên RunPod (L40S, RTX PRO 6000), không chỉ máy ảo FPT.**
+
+- Trên RunPod, khi pod tắt chỉ thư mục `/workspace` được giữ, phần còn lại của ổ bị xóa. Cách chạy: `DATA=/workspace/data`.
+- **Python và bộ nhớ đệm của uv** giờ cũng nằm trong `$DATA` (`UV_PYTHON_INSTALL_DIR`, `UV_CACHE_DIR`). Trước đây chúng nằm ngoài `/workspace`, nên sau khi tắt và bật lại pod, môi trường Python sẽ hỏng vì mất Python gốc.
+- **Khi chạy lại:** script chỉ bỏ qua bước cài đặt nếu môi trường cũ **thật sự import được** torch, flash-attn và transformers; nếu không thì cài lại. Trước đây chỉ kiểm tra có file đánh dấu `.ready`.
+- **GPU:** L40S (48 GB, Ada sm_89) dùng được mã sm_80 có trong bản flash-attn dựng sẵn (cùng thế hệ 8.x). Vì dưới 70 GB nên 2 hiệp chạy lần lượt.
+- Các notebook đổi tên sang `_v8.37`; output ở `yes_v8.37`.
+- **Đã thử:** `FAKE=1` chạy đủ đến `DONE`.
+
 ## v8.36 (2026-12-10)
 **Notebook `colab_yes_brazil_norway`: model ghi kết quả vào ổ của máy Colab, không ghi thẳng lên Drive.**
 
