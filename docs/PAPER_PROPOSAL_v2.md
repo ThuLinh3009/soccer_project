@@ -137,7 +137,7 @@ Bài đề xuất một hệ thống bình luận có giọng nói gồm bốn p
 | **SoccerNarrate-Data** | **436 trận (872 hiệp):** 391 trận train (690 hiệp train + 92 hiệp valid), **45 trận test** (90 hiệp). SFT: 52.302 mẫu train, 6.115 mẫu test. DPO: 13.683 cặp | Benchmark YES |
 | **Lời bình thật** | ASR WhisperX có mốc theo từng từ, đã làm sạch và sửa tên (pipeline 3 block của SoccerNarrate) | Chuẩn của YES; S4 khi người chấm; phân bố nhịp nói |
 | **Labels-v2.json** | 17 lớp sự kiện với giờ chính xác ~1 giây | Giờ chuẩn khi đo độ trễ; nhãn mức ưu tiên; Sₜ thật |
-| **Labels-caption.json** | Metadata: đội, đội hình (tên, số áo, đá chính / dự bị, đội trưởng, sơ đồ), trọng tài, sân, ngày, vòng; phút ghi bàn / thẻ / thay người của từng cầu thủ | Đầu vào NO và cải tiến C1 (phần trước trận); Sₜ thật và thước đo tên khi chấm. ⚠️ Cần kiểm tra cả 45 trận test đều có file này |
+| **Labels-caption.json** | Metadata: đội, đội hình (tên, số áo, đá chính / dự bị, đội trưởng, sơ đồ), trọng tài, sân, ngày, vòng; phút ghi bàn / thẻ / thay người của từng cầu thủ | Đầu vào NO và cải tiến C1 (phần trước trận); Sₜ thật và thước đo tên khi chấm. Đã kiểm tra (2026-12-04): cả 45 trận test đều có file này và đủ video 720p trên Drive |
 | **football-data.co.uk** | Phong độ, đối đầu, bảng xếp hạng **trước ngày thi đấu** (không có Champions League) | Đầu vào NO cho trận SoccerNet |
 | **API FIFA + Wikipedia** | 10+ file CSV cho trận mới | Đầu vào NO cho Brazil–Norway |
 | **Brazil 1-2 Norway** (World Cup 2026, vòng 1/8), video 720p | Ví dụ ngoài miền dữ liệu, chỉ đánh giá định tính. Chỉ test trận nam | Hình minh họa, người chấm |
