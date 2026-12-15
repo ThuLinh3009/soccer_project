@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # YES + NO "fill" test (v8.38) on RunPod (L40S): SoccerNarrate-7B (the paper-test yes flow) -> its event lines and
 # its background sentences that are not wrong; the no flow (gpt-4o-mini, pre-kickoff data) in the silences and in
-# place of the wrong background -> gpt-4o-mini-tts -> video with commentary. pipeline/test_pipeline_fill.py.
+# place of the wrong background -> voice (v8.44 default: OpenRouter google/gemini-3.8-flash-tts; TTS=openai:
+# gpt-4o-mini-tts) -> video with commentary. pipeline/test_pipeline_fill.py.
 #
 #   tmux new -s fill                                  # always in tmux: a lost SSH does not stop the run
 #   cd /workspace/soccer_project && git pull
 #   read -s OPENAI_API_KEY; export OPENAI_API_KEY     # paste the key (not shown, never written to a file)
+#   read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY   # (v8.44) the voice through OpenRouter, the same way
 #   DATA=/workspace/data bash scripts/runpod_fill_run.sh
 #
 # Needs on the pod (copy with scp / runpodctl from the PC):
@@ -17,15 +19,17 @@
 #
 # Options (environment):
 #   NO_LLM=openai|template   FILL_LLM=1 (gpt-4o-mini also writes the FILL lines, most of the lines)
-#   TTS=openai|fake|none     HALVES="1 2"   DURATION=0 (first N s of each half)
+#   TTS=openrouter|openai|fake|none  (v8.44: openrouter by default, OPENROUTER_API_KEY; TTS_MODEL=... another
+#                            OpenRouter TTS model)   HALVES="1 2"   DURATION=0 (first N s of each half)
 #   TTS_START=10:00 TTS_END=15:00 (voice of one part only, with HALVES=1: a cheap first look)
 #   SMALL=1                  also a lighter copy of the match video (H.264 CRF 28: ~3x smaller to download)
-#   VOICE_YES=ash VOICE_NO=ash  OpenAI voices (v8.40; v8.41: one voice, ash, for every line; two: VOICE_NO=onyx)
+#   VOICE_YES= VOICE_NO=     voices; empty = the engine's: Puck (openrouter Gemini; also Fenrir, Charon, Orus ...)
+#                            or ash (openai), one voice for every line (v8.41)
 #   NO_STYLE=yes|presenter   (v8.41) the no lines said in the style of the yes lines (default) or as a presenter
 #   MAX_LATE=20 MAX_GAP=15   (v8.41) no line more than 20 s late; silences of the real audio over 15 s get more lines
 #   OVERWRITE=1              write the no-flow pool again (e.g. after a change of NO_LLM)
-# Cost (OpenAI, whole match, estimate): gpt-4o-mini ~1500 lines < 0.5 USD; gpt-4o-mini-tts ~100 min of speech
-# ~1.5-2 USD. The voice clips are kept: running again costs nothing for the lines already spoken.
+# Cost (whole match, estimate): gpt-4o-mini ~1500 lines < 0.5 USD; voice ~100 min of speech: gemini-3.8-flash-tts
+# through OpenRouter ~1.2-1.5 USD, gpt-4o-mini-tts ~1.5-2 USD. The voice clips are kept: running again costs nothing for the lines already spoken.
 # Output: $OUT/video/match_commentary.mp4 (+ 1_/2_commentary.mp4), $OUT/summary.md, timeline/, background_live.csv,
 #         and $OUT/../fill_output.tgz (everything but the clips and the videos) to copy back.
 set -euo pipefail
@@ -40,9 +44,10 @@ YES_DIR=${YES_DIR:-$DATA/output/yes_v8.37/$GAME}
 OUT=${OUT:-$DATA/output/fill_v8.38/$GAME}
 NO_LLM=${NO_LLM:-openai}
 FILL_LLM=${FILL_LLM:-1}
-TTS=${TTS:-openai}
-VOICE_YES=${VOICE_YES:-ash}
-VOICE_NO=${VOICE_NO:-ash}
+TTS=${TTS:-openrouter}
+VOICE_YES=${VOICE_YES:-}
+VOICE_NO=${VOICE_NO:-}
+TTS_MODEL=${TTS_MODEL:-}
 NO_STYLE=${NO_STYLE:-yes}
 MAX_LATE=${MAX_LATE:-20}
 MAX_GAP=${MAX_GAP:-15}
@@ -60,7 +65,10 @@ done
 if [ "$NO_LLM" = openai ] || [ "$TTS" = openai ]; then
   [ -n "${OPENAI_API_KEY:-}" ] || { echo "STOP: no OPENAI_API_KEY: read -s OPENAI_API_KEY; export OPENAI_API_KEY"; exit 1; }
 fi
-echo "video $VIDEO_DIR | metadata $META | out $OUT | no flow $NO_LLM (fill $FILL_LLM) | voice $TTS ($VOICE_YES / $VOICE_NO, no style $NO_STYLE)"
+if [ "$TTS" = openrouter ]; then
+  [ -n "${OPENROUTER_API_KEY:-}" ] || { echo "STOP: no OPENROUTER_API_KEY: read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY"; exit 1; }
+fi
+echo "video $VIDEO_DIR | metadata $META | out $OUT | no flow $NO_LLM (fill $FILL_LLM) | voice $TTS ${TTS_MODEL:-(default model)} (${VOICE_YES:-default} / ${VOICE_NO:-default}, no style $NO_STYLE)"
 
 echo "== 2. yes flow (SoccerNarrate .vtt)"
 need=0
@@ -85,8 +93,11 @@ fi
 
 echo "== 4. pipeline"
 ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR" --video_dir "$VIDEO_DIR" --out "$OUT" --no_llm "$NO_LLM"
-      --tts "$TTS" --python "$PY" --halves $HALVES --duration "$DURATION" --voice_yes "$VOICE_YES"
-      --voice_no "$VOICE_NO" --no_style "$NO_STYLE" --max_late "$MAX_LATE" --max_gap "$MAX_GAP")
+      --tts "$TTS" --python "$PY" --halves $HALVES --duration "$DURATION"
+      --no_style "$NO_STYLE" --max_late "$MAX_LATE" --max_gap "$MAX_GAP")
+[ -n "$VOICE_YES" ] && ARGS+=(--voice_yes "$VOICE_YES")
+[ -n "$VOICE_NO" ] && ARGS+=(--voice_no "$VOICE_NO")
+[ -n "$TTS_MODEL" ] && ARGS+=(--tts_model "$TTS_MODEL")
 [ "$FILL_LLM" = 1 ] && [ "$NO_LLM" != template ] && ARGS+=(--fill_llm)
 [ "$NO_LLM" = openai ] && ARGS+=(--no_extra "--min_llm_share 0.6")
 [ -n "${TTS_START:-}" ] && ARGS+=(--tts_start "$TTS_START")

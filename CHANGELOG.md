@@ -3,6 +3,37 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.44 (2026-12-15)
+**Giọng đọc qua OpenRouter: `google/gemini-3.8-flash-tts`.** Lý do: thẻ không nạp được tiền vào OpenAI, nên TTS chuyển sang OpenRouter. Phần viết lời (luồng NO, `gpt-4o-mini`) **không đổi**, vẫn dùng `OPENAI_API_KEY`.
+
+- **`voice/tts_v2.py`: engine mới `--engine openrouter`.**
+  - Gọi `https://openrouter.ai/api/v1/audio/speech` với cùng dạng request như OpenAI (model, input, voice, `instructions`, pcm). Vì vậy các style epic/calm giữ nguyên.
+  - Mặc định: model `google/gemini-3.8-flash-tts`, giọng `Puck`. Gemini có 30 giọng: Puck, Fenrir, Charon, Orus…
+  - Các tuỳ chọn `--openai_model`, `--openai_voice_*`, `--openai_speed`, `--openai_style*` dùng được cho cả engine này.
+  - Key lấy từ biến môi trường `OPENROUTER_API_KEY`, không ghi ra file.
+  - Gemini trên OpenRouter không có `speed`; việc tăng tốc vẫn làm trên máy (WSOLA) như trước.
+  - Tần số mẫu đọc từ header `Content-Type` (`audio/pcm;rate=24000;channels=1`).
+  - Lỗi 402 `in_flight_budget_exhausted`: credit còn lại không đủ cho tất cả request chạy song song cùng lúc, không phải hết tiền. Engine đợi 2–5 s rồi gửi lại, tối đa 60 lần. Lỗi 401 và 402 khác thì dừng như trước.
+  - Cache clip: khoá gồm cả engine và model, nên clip của OpenAI không bị dùng nhầm. Khoá của OpenAI giữ nguyên như cũ, nên clip đã có vẫn được dùng lại.
+  - `--openai_model` / `--openai_voice_*` không ghi thì lấy mặc định theo engine. Với OpenAI vẫn là gpt-4o-mini-tts, ash, onyx như cũ.
+- **`pipeline/test_pipeline_fill.py`:**
+  - `--tts openrouter`. `--tts_model`, `--voice_yes`, `--voice_no` không ghi thì lấy mặc định theo engine: openrouter là Gemini Puck cho mọi câu; openai vẫn là ash.
+  - `VERSION = "v8.44"`.
+- **`scripts/runpod_fill_run.sh`:**
+  - Mặc định `TTS=openrouter`, cần `read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY`.
+  - `TTS_MODEL=...` để đổi model.
+  - `VOICE_YES` / `VOICE_NO` để trống thì dùng giọng mặc định của engine.
+  - `OPENAI_API_KEY` chỉ bắt buộc khi `NO_LLM=openai` hoặc `TTS=openai`.
+- **`voice/voice_samples.py`:**
+  - `--engine openrouter` tạo mẫu 8 giọng Gemini để nghe trước khi chọn (Puck, Fenrir, Charon, Orus, Algenib, Alnilam, Iapetus, Sadaltager).
+  - Câu mẫu đổi sang trận nam Brazil–Norway, không dùng trận WSL nữa.
+- **Đã kiểm tra trên máy (Brazil–Norway, hiệp 1, 10:00–11:00):**
+  - Gọi API trả PCM 24 kHz mono.
+  - `tts_v2 --engine openrouter`: 13 clip, 0 lỗi, Puck đọc 2,78 từ/s.
+  - `test_pipeline_fill --no_llm template --tts openrouter`: chạy hết chuỗi đến DONE, 8 luồng song song, 0 lỗi. Lỗi 402 in-flight gặp ở lần chạy đầu đã được xử lý bằng cách gửi lại.
+  - 8 mẫu giọng nằm ở `outputs/voice_samples_gemini/`.
+  - Chi phí các lần thử: khoảng 0,06 USD.
+
 ## v8.43 (2026-12-15)
 **So sánh các phiên bản bằng cùng một bộ số đo, trên cùng trận Brazil–Norway.** Module mới `evaluation/compare_versions.py`.
 

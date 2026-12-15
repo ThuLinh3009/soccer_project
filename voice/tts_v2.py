@@ -33,6 +33,10 @@ Engines (v5.2), --engine:
   --openai_style epic (default, big-match heroic) or calm, --openai_style_yes/_goal/_no to write your own;
   voice/voice_samples.py makes one sample per voice to choose from). Key: the
   OPENAI_API_KEY environment variable (Colab: Secrets), never written to a file. Paid per character.
+- openrouter (v8.44): a TTS model of OpenRouter through the same OpenAI-style request, default
+  google/gemini-3.8-flash-tts, voice Puck (Gemini voices), the same `instructions` styles; --openai_model /
+  --openai_voice_* / --openai_speed / --openai_style* apply to it. Key: OPENROUTER_API_KEY environment variable,
+  never written to a file. Paid per token (~1.2 USD of audio for a whole match).
 
 Demo part (v5.2): --start MM:SS --end MM:SS (time in the half) speaks only the lines of that part and also writes
 <half>_demo.wav / <half>_demo.mp4, cut to that part.
@@ -45,6 +49,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import subprocess
 from argparse import ArgumentParser
@@ -133,11 +138,13 @@ class OpenAITTS:
     OPENAI_API_KEY environment variable only (Colab: Secrets) and is never written to a file. `instructions` gives
     the speaking style (gpt-4o-mini-tts)."""
     URL = "https://api.openai.com/v1/audio/speech"
+    KEY_ENV = "OPENAI_API_KEY"
+    NAME = "OpenAI"
 
     def __init__(self, model, min_interval=0.0):
-        key = os.environ.get("OPENAI_API_KEY", "").strip()
+        key = os.environ.get(self.KEY_ENV, "").strip()
         if not key:
-            raise OpenAIStop("no OPENAI_API_KEY environment variable")
+            raise OpenAIStop(f"no {self.KEY_ENV} environment variable")
         self.key, self.model, self.min_interval, self.last = key, model, min_interval, 0.0
 
     def speech(self, text, voice, instructions="", speed=1.0):
@@ -149,7 +156,8 @@ class OpenAITTS:
             body["instructions"] = instructions
         if speed != 1.0:
             body["speed"] = speed
-        for attempt in range(5):
+        attempt, busy = 0, 0
+        while attempt < 5:
             wait = self.last + self.min_interval - time.time()
             if wait > 0:
                 time.sleep(wait)
@@ -160,23 +168,56 @@ class OpenAITTS:
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
                     pcm = r.read()
+                    ctype = r.headers.get("Content-Type", "")
                 if len(pcm) < 1000:
-                    raise RuntimeError("OpenAI TTS gave no audio")
-                return pcm, RATE
+                    raise RuntimeError(f"{self.NAME} TTS gave no audio")
+                m = re.search(r"rate=(\d+)", ctype)  # (v8.44) OpenRouter: 'audio/pcm;rate=24000;channels=1'
+                return pcm, int(m.group(1)) if m else RATE
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf-8", "replace")[:300]
-                if e.code == 401 or "insufficient_quota" in detail:
-                    raise OpenAIStop(f"OpenAI {e.code}: {detail}")
-                if e.code in (429, 500, 502, 503) and attempt < 4:
-                    time.sleep(5 * (attempt + 1))
+                # (v8.44) OpenRouter 402 "in_flight_budget_exhausted": the credit left cannot cover all the requests
+                # running at the same time (the clips are made in parallel), not an empty account: wait and ask again
+                if e.code == 402 and "in_flight" in detail and busy < 60:
+                    busy += 1
+                    time.sleep(2 + random.random() * 3)
                     continue
-                raise RuntimeError(f"OpenAI {e.code}: {detail}")
+                # 402 = OpenRouter: no credit left
+                if e.code in (401, 402) or "insufficient_quota" in detail:
+                    raise OpenAIStop(f"{self.NAME} {e.code}: {detail}")
+                if e.code in (429, 500, 502, 503) and attempt < 4:
+                    attempt += 1
+                    time.sleep(5 * attempt)
+                    continue
+                raise RuntimeError(f"{self.NAME} {e.code}: {detail}")
             except urllib.error.URLError as e:
                 if attempt < 4:
+                    attempt += 1
                     time.sleep(5)
                     continue
-                raise RuntimeError(f"OpenAI network error: {e}")
-        raise RuntimeError("OpenAI TTS: too many retries")
+                raise RuntimeError(f"{self.NAME} network error: {e}")
+        raise RuntimeError(f"{self.NAME} TTS: too many retries")
+
+
+class OpenRouterTTS(OpenAITTS):
+    """(v8.44) OpenRouter text to speech: the same OpenAI-style request (POST /api/v1/audio/speech: model, input,
+    voice, instructions, response_format pcm), any TTS model of OpenRouter, default google/gemini-3.8-flash-tts
+    (Gemini voices: Puck, Charon, Fenrir, Orus ...; raw 24 kHz 16-bit mono PCM back). The key comes from the
+    OPENROUTER_API_KEY environment variable only and is never written to a file. Gemini has no `speed` here: the
+    speed-up is done on this machine (--openai_speed, WSOLA)."""
+    URL = "https://openrouter.ai/api/v1/audio/speech"
+    KEY_ENV = "OPENROUTER_API_KEY"
+    NAME = "OpenRouter"
+
+
+API_TTS = {"openai": OpenAITTS, "openrouter": OpenRouterTTS}  # (v8.44) engines with `instructions` (style prompts)
+API_DEFAULTS = {"openai": ("gpt-4o-mini-tts", "ash", "onyx"),  # model, voice of the yes lines, of the no lines
+                "openrouter": ("google/gemini-3.8-flash-tts", "Puck", "Puck")}
+
+
+def api_style(engine, model, instructions):
+    """Cache key part of a clip of an API engine: a clip made by another engine or model is not reused. (The openai
+    form is the one of v5.6-v8.43, so the clips already made stay in the cache.)"""
+    return f"{engine} {model} | {instructions}"
 
 
 def cut_video(src, out, start, end):
@@ -334,7 +375,11 @@ def main(args):
         lines = [c for c in lines if t0 <= c["second"] and (t1 is None or c["second"] < t1)]
     if args.max_lines:
         lines = lines[:args.max_lines]
-    kokoro, openai = args.engine == "kokoro", args.engine == "openai"
+    kokoro, openai = args.engine == "kokoro", args.engine in API_TTS  # openai: every API engine with instructions
+    if openai:  # (v8.44) defaults of the engine: gpt-4o-mini-tts / ash, or google/gemini-3.8-flash-tts / Puck
+        model0, yes0, no0 = API_DEFAULTS[args.engine]
+        args.openai_model = args.openai_model or model0
+        args.openai_voice_yes, args.openai_voice_no = args.openai_voice_yes or yes0, args.openai_voice_no or no0
     pool = ModelPool("kokoro-82m" if kokoro else args.openai_model if openai else args.tts_model)
     voice_yes = args.kokoro_voice_yes if kokoro else args.openai_voice_yes if openai else args.voice_yes
     voice_no = args.kokoro_voice_no if kokoro else args.openai_voice_no if openai else args.voice_no
@@ -350,7 +395,7 @@ def main(args):
                 else args.speed_no
             style, say = f"kokoro x{speed}", spoken_text(c["text"])
         elif openai:
-            style, say = f"openai {args.openai_model} | {OPENAI_STYLE[style_key(c)]}", spoken_text(c["text"])
+            style, say = api_style(args.engine, args.openai_model, OPENAI_STYLE[style_key(c)]), spoken_text(c["text"])
         else:
             style, say = style_for(c, args), c["text"]
         path = clip_path(clip_dir, voice, style, say)
@@ -364,7 +409,8 @@ def main(args):
                     pcm, rate = gem[0].speech(say, voice, speed)
                 elif openai:
                     if not gem:
-                        gem.append(OpenAITTS(args.openai_model, min_interval=60.0 / args.rpm if args.rpm else 0))
+                        gem.append(API_TTS[args.engine](args.openai_model,
+                                                        min_interval=60.0 / args.rpm if args.rpm else 0))
                     pcm, rate = gem[0].speech(say, voice, OPENAI_STYLE[style_key(c)])
                 else:
                     if not gem:
@@ -377,7 +423,7 @@ def main(args):
                 failed += 1
                 print(f"  [{i + 1}/{len(lines)}] {c['gameTime']} TTS failed: {str(e)[:200]}")
                 if isinstance(e, OpenAIStop):
-                    print("  OpenAI key refused or no credit left: stopping (clips made so far are kept)")
+                    print(f"  {args.engine} key refused or no credit left: stopping (clips made so far are kept)")
                     break
                 if pool.current is None:
                     print("  no TTS quota left on any model: stopping (clips made so far are kept, run again later)")
@@ -517,12 +563,17 @@ if __name__ == "__main__":
     p.add_argument("--video_dir", default=None, help="folder with 1_224p.mp4 / 2_224p.mp4: also write the videos")
     p.add_argument("--video_name", default="{half}_224p.mp4",
                    help="video file of a half in --video_dir, e.g. {half}_720p.mp4 (features/cut_halves.py --height 720)")
-    p.add_argument("--engine", choices=["gemini", "kokoro", "openai"], default="gemini",
+    p.add_argument("--engine", choices=["gemini", "kokoro", "openai", "openrouter"], default="gemini",
                    help="gemini: API (key, quota) | kokoro: open model on this machine (no key, no quota, English) | "
-                        "openai: OpenAI TTS API (key in OPENAI_API_KEY, paid per character)")
-    p.add_argument("--openai_model", default="gpt-4o-mini-tts", help="OpenAI TTS model")
-    p.add_argument("--openai_voice_yes", default="ash", help="OpenAI voice of the yes lines (play-by-play)")
-    p.add_argument("--openai_voice_no", default="onyx", help="OpenAI voice of the no lines (presenter)")
+                        "openai: OpenAI TTS API (key in OPENAI_API_KEY, paid per character) | (v8.44) openrouter: "
+                        "a TTS model of OpenRouter, default google/gemini-3.8-flash-tts (key in OPENROUTER_API_KEY); "
+                        "the --openai_* options apply to it too")
+    p.add_argument("--openai_model", default=None,
+                   help="TTS model of --engine openai / openrouter (default gpt-4o-mini-tts / google/gemini-3.8-flash-tts)")
+    p.add_argument("--openai_voice_yes", default=None,
+                   help="voice of the yes lines (play-by-play); default ash (openai) / Puck (openrouter Gemini)")
+    p.add_argument("--openai_voice_no", default=None,
+                   help="voice of the no lines; default onyx (openai) / Puck (openrouter Gemini)")
     p.add_argument("--openai_speed", type=float, default=1.0,
                    help="(v7.3) say every OpenAI line this much faster, e.g. 1.5 (pitch unchanged; give "
                         "commentary/no_flow_v2.py --wps 2.6 x this so the lines are written longer)")

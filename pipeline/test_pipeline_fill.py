@@ -16,8 +16,9 @@ live check finds nothing wrong in it, and the no flow speaks only where SoccerNa
     no    commentary/no_flow_v2.py --no_events --live --continuous (gpt-4o-mini, pre-kickoff data only): a pool of
           lines; voice/live_scheduler_fill.py says them in every silence: where SoccerNarrate said nothing and where
           its sentence was REPLACE or SHORT
-    voice voice/tts_v2.py --engine openai (gpt-4o-mini-tts, yes voice ash, no voice onyx; clips made in parallel
-          first, --tts_workers) -> <out>/video/{1,2}_commentary.mp4 and match_commentary.mp4 (both halves)
+    voice voice/tts_v2.py --engine openai (gpt-4o-mini-tts, voice ash) or (v8.44) --tts openrouter
+          (google/gemini-3.8-flash-tts, voice Puck, key OPENROUTER_API_KEY); clips made in parallel first,
+          --tts_workers -> <out>/video/{1,2}_commentary.mp4 and match_commentary.mp4 (both halves)
 
 Output (<out>)
     yes/<half>_720p.vtt, yes/<half>_events.json, yes/<half>_background.json
@@ -31,6 +32,7 @@ Output (<out>)
 usage
   python -m pipeline.test_pipeline_fill --metadata "<metadata>/<match>" --yes_vtt_dir "<folder with 1_720p.vtt>" \
       --video_dir "<folder with 1_720p.mp4>" --out "<out>/<match>" --no_llm openai --fill_llm --tts openai
+  voice through OpenRouter (v8.44): --tts openrouter [--tts_model google/gemini-3.8-flash-tts --voice_yes Puck]
   no cost (no LLM, tones instead of voices: test of the chain): --no_llm template --tts fake
   one part only (cheaper voice): --halves 1 --tts_start 10:00 --tts_end 15:00
 """
@@ -50,7 +52,7 @@ from yes_flow import event_lines as EL
 from yes_flow import roster as R
 from yes_flow.vtt import read_vtt
 
-VERSION = "v8.42"
+VERSION = "v8.44"
 
 
 def log(msg):
@@ -91,6 +93,21 @@ def tag(c):
 
 # ------------------------------------------------------------------ voice
 
+def api_engine(a):
+    """voice/tts_v2.py engine of the clips: --tts openai | openrouter; --tts fake makes tones in the files of openai"""
+    return a.tts if a.tts == "openrouter" else "openai"
+
+
+def set_voice_defaults(a):
+    """(v8.44) --tts_model / --voice_yes / --voice_no not given: those of the engine (openai: gpt-4o-mini-tts, ash,
+    ash; openrouter: google/gemini-3.8-flash-tts, Puck, Puck). One voice for every line, as since v8.41."""
+    from voice import tts_v2 as T
+    model0, yes0, _ = T.API_DEFAULTS[api_engine(a)]
+    a.tts_model = a.tts_model or model0
+    a.voice_yes = a.voice_yes or yes0
+    a.voice_no = a.voice_no or yes0
+
+
 def set_style(a):
     """OpenAI speaking instructions of the run: epic; (v8.41) --no_style yes: the no lines are said in the style of
     the yes lines (one commentator, same energy: in the presenter style the voice ash said 2.0 words/s and the lines
@@ -119,8 +136,8 @@ def voice_lines(timeline_path, a):
         voice = a.voice_yes if c["flow"] == "yes" else a.voice_no
         say = T.spoken_text(T.neutral_caption(c["text"]) if "[" in c["text"] else c["text"])
         style = T.OPENAI_STYLE[T.style_key(c)]
-        out.append({"c": c, "voice": voice, "say": say, "style": style,
-                    "path": T.clip_path(clip_dir, voice, f"openai {a.tts_model} | {style}", say)})
+        out.append({"c": c, "voice": voice, "say": say, "style": style,  # same cache file as voice/tts_v2.py
+                    "path": T.clip_path(clip_dir, voice, T.api_style(api_engine(a), a.tts_model, style), say)})
     return out
 
 
@@ -143,7 +160,7 @@ def make_clips(items, a):
             tone = 0.25 * np.sin(2 * np.pi * f * np.arange(n) / T.RATE) * np.hanning(n) ** 0.1
             save_wav(x["path"], (tone * 32767).astype(np.int16).tobytes(), T.RATE)
         return 0
-    tts = T.OpenAITTS(a.tts_model)  # needs OPENAI_API_KEY in the environment
+    tts = T.API_TTS[api_engine(a)](a.tts_model)  # needs OPENAI_API_KEY / (v8.44) OPENROUTER_API_KEY
     failed, stop = 0, []
 
     def one(x):
@@ -166,7 +183,7 @@ def make_clips(items, a):
             if i % 100 == 0:
                 log(f"  {i}/{len(todo)} clips")
     if stop:
-        raise SystemExit(f"OpenAI TTS stopped: {stop[0][:300]}")
+        raise SystemExit(f"{a.tts} TTS stopped: {stop[0][:300]}")
     return failed
 
 
@@ -176,7 +193,7 @@ def tts_pass(a, timeline_path, video_name, video):
     items = voice_lines(timeline_path, a)
     make_clips(items, a)
     out_dir = os.path.join(a.out, "video")
-    cmd = [a.python, "-m", "voice.tts_v2", "--timeline", timeline_path, "--engine", "openai", "--openai_model",
+    cmd = [a.python, "-m", "voice.tts_v2", "--timeline", timeline_path, "--engine", api_engine(a), "--openai_model",
            a.tts_model, "--openai_voice_yes", a.voice_yes, "--openai_voice_no", a.voice_no, "--out_dir", out_dir,
            "--openai_style_no", set_style(a), "--max_late", str(a.max_late), "--max_late_fill", str(a.max_late_fill),
            "--original_volume", str(a.original_volume), "--halves", *map(str, a.halves)]
@@ -358,6 +375,7 @@ def write_summary(path, game, report):
 def main(a):
     if a.yes == "vtt" and not a.yes_vtt_dir:
         raise SystemExit("--yes vtt needs --yes_vtt_dir")
+    set_voice_defaults(a)
     os.makedirs(a.out, exist_ok=True)
     game = os.path.basename(os.path.normpath(a.metadata))
     pk = R.pre_kickoff_from_metadata(a.metadata)
@@ -478,12 +496,15 @@ def parser():
     p.add_argument("--python", default=sys.executable)
     p.add_argument("--overwrite", action="store_true", help="make the no-flow pool again (the .vtt are copies)")
     LSF.add_args(p)
-    p.add_argument("--tts", choices=["none", "openai", "fake"], default="none",
-                   help="openai = gpt-4o-mini-tts (OPENAI_API_KEY, paid per character); fake = tones (test)")
-    p.add_argument("--tts_model", default="gpt-4o-mini-tts")
-    p.add_argument("--voice_yes", default="ash", help="OpenAI voice of SoccerNarrate's lines")
-    p.add_argument("--voice_no", default="ash",
-                   help="OpenAI voice of the no flow (v8.41: ash, one voice for every line; onyx before)")
+    p.add_argument("--tts", choices=["none", "openai", "openrouter", "fake"], default="none",
+                   help="openai = gpt-4o-mini-tts (OPENAI_API_KEY, paid per character); (v8.44) openrouter = a TTS "
+                        "model of OpenRouter, default google/gemini-3.8-flash-tts (OPENROUTER_API_KEY); fake = tones")
+    p.add_argument("--tts_model", default=None,
+                   help="default gpt-4o-mini-tts (openai) / google/gemini-3.8-flash-tts (openrouter)")
+    p.add_argument("--voice_yes", default=None, help="voice of SoccerNarrate's lines; default ash (openai) / Puck "
+                                                     "(openrouter Gemini: Puck, Fenrir, Charon, Orus ...)")
+    p.add_argument("--voice_no", default=None,
+                   help="voice of the no flow; default = --voice_yes (v8.41: one voice for every line)")
     p.add_argument("--tts_workers", type=int, default=8, help="clips made at the same time")
     p.add_argument("--tts_start", default=None, help="voice only from this time of the half (MM:SS)")
     p.add_argument("--tts_end", default=None, help="... to this time (MM:SS)")
