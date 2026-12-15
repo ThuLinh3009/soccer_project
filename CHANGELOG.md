@@ -3,6 +3,24 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.40 (2026-12-15)
+**`scripts/runpod_fill_run.sh`: chọn giọng OpenAI qua biến môi trường; có thể đọc cả trận bằng một giọng.**
+
+- **Biến mới:** `VOICE_YES` (mặc định `ash`) và `VOICE_NO` (mặc định `onyx`). Script chuyển chúng sang `--voice_yes` / `--voice_no` của `pipeline/test_pipeline_fill.py`.
+- **Một giọng cho tất cả:** đặt `VOICE_NO=ash` thì mọi câu (sự kiện, câu nền YES, câu NO) đều dùng giọng ash của luồng YES. Phong cách đọc vẫn theo loại câu:
+  - câu sự kiện đọc nhanh, sôi nổi;
+  - câu bàn thắng đọc phấn khích;
+  - câu NO đọc ấm hơn.
+- **Đã thử trên máy** (timeline cả trận Brazil–Norway của v8.39):
+  - với `VOICE_NO=ash`: 1.210/1.210 câu dùng ash;
+  - 446 clip YES đã có trong bộ nhớ đệm, chỉ cần đọc mới 610 clip.
+- **Kết quả v8.39, cả trận trên RunPod:**
+  - gpt-4o-mini viết 597/739 câu (81%);
+  - có tiếng 86% thời gian ở hiệp 1 và 79% ở hiệp 2;
+  - kiểm tra rò rỉ báo 1 câu, nhưng đó là danh sách dự bị trước trận, không phải rò rỉ thật;
+  - giọng đo được: ash 2,45 từ/s, onyx 2,22 từ/s (lịch tính 2,6), nên nhiều câu bị tăng tốc tới mức trần 1,25 lần.
+- Các notebook đổi tên sang `_v8.40`.
+
 ## v8.39 (2026-12-15)
 **`pipeline/test_pipeline_fill.py`: kho câu NO luôn đúng độ dài cả 2 hiệp.**
 
