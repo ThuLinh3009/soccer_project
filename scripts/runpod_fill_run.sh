@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# YES + NO "fill" test (v8.38) on RunPod (L40S): SoccerNarrate-7B (the paper-test yes flow) -> its event lines and
+# its background sentences that are not wrong; the no flow (gpt-4o-mini, pre-kickoff data) in the silences and in
+# place of the wrong background -> gpt-4o-mini-tts -> video with commentary. pipeline/test_pipeline_fill.py.
+#
+#   tmux new -s fill                                  # always in tmux: a lost SSH does not stop the run
+#   cd /workspace/soccer_project && git pull
+#   read -s OPENAI_API_KEY; export OPENAI_API_KEY     # paste the key (not shown, never written to a file)
+#   DATA=/workspace/data bash scripts/runpod_fill_run.sh
+#
+# Needs on the pod (copy with scp / runpodctl from the PC):
+#   $VIDEO_DIR/1_720p.mp4, 2_720p.mp4       the two halves (already there from the v8.37 run)
+#   $META/lineups.csv, match_info.csv ...   video_test/metadata/<match> of the PC (pre-kickoff files are read; the
+#                                           post-match ones only by the leak check of the no flow)
+# The yes flow: $YES_DIR/{1,2}_720p.vtt of the v8.37 L40S run are reused; if they are not there, scripts/
+# fpt_yes_run.sh runs SoccerNarrate on the GPU first (~0.8 s per video second on an L40S: ~90 min for the match).
+#
+# Options (environment):
+#   NO_LLM=openai|template   FILL_LLM=1 (gpt-4o-mini also writes the FILL lines, most of the lines)
+#   TTS=openai|fake|none     HALVES="1 2"   DURATION=0 (first N s of each half)
+#   TTS_START=10:00 TTS_END=15:00 (voice of one part only, with HALVES=1: a cheap first look)
+#   SMALL=1                  also a lighter copy of the match video (H.264 CRF 28: ~3x smaller to download)
+#   OVERWRITE=1              write the no-flow pool again (e.g. after a change of NO_LLM)
+# Cost (OpenAI, whole match, estimate): gpt-4o-mini ~1500 lines < 0.5 USD; gpt-4o-mini-tts ~100 min of speech
+# ~1.5-2 USD. The voice clips are kept: running again costs nothing for the lines already spoken.
+# Output: $OUT/video/match_commentary.mp4 (+ 1_/2_commentary.mp4), $OUT/summary.md, timeline/, background_live.csv,
+#         and $OUT/../fill_output.tgz (everything but the clips and the videos) to copy back.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DATA=${DATA:-/workspace/data}
+export UV_PYTHON_INSTALL_DIR=${UV_PYTHON_INSTALL_DIR:-$DATA/uv/python} UV_CACHE_DIR=${UV_CACHE_DIR:-$DATA/uv/cache}
+GAME=${GAME:-"2026-07-05 - Brazil 1 - 2 Norway"}
+VIDEO_DIR=${VIDEO_DIR:-$DATA/video/$GAME}
+[ -f "$VIDEO_DIR/1_720p.mp4" ] || { [ -f "$DATA/video/bra_nor/1_720p.mp4" ] && VIDEO_DIR=$DATA/video/bra_nor; }
+META=${META:-$DATA/metadata/$GAME}
+YES_DIR=${YES_DIR:-$DATA/output/yes_v8.37/$GAME}
+OUT=${OUT:-$DATA/output/fill_v8.38/$GAME}
+NO_LLM=${NO_LLM:-openai}
+FILL_LLM=${FILL_LLM:-1}
+TTS=${TTS:-openai}
+HALVES=${HALVES:-"1 2"}
+DURATION=${DURATION:-0}
+VENV=${NO_VENV:-$DATA/envs/no-tts}
+SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
+mkdir -p "$OUT"
+
+echo "== 1. inputs"
+for h in $HALVES; do
+  [ -f "$VIDEO_DIR/${h}_720p.mp4" ] || { echo "STOP: no $VIDEO_DIR/${h}_720p.mp4 (VIDEO_DIR=...)"; exit 1; }
+done
+[ -f "$META/lineups.csv" ] || { echo "STOP: no $META/lineups.csv: copy video_test/metadata/$GAME from the PC (META=...)"; exit 1; }
+if [ "$NO_LLM" = openai ] || [ "$TTS" = openai ]; then
+  [ -n "${OPENAI_API_KEY:-}" ] || { echo "STOP: no OPENAI_API_KEY: read -s OPENAI_API_KEY; export OPENAI_API_KEY"; exit 1; }
+fi
+echo "video $VIDEO_DIR | metadata $META | out $OUT | no flow $NO_LLM (fill $FILL_LLM) | voice $TTS"
+
+echo "== 2. yes flow (SoccerNarrate .vtt)"
+need=0
+for h in $HALVES; do [ -f "$YES_DIR/${h}_720p.vtt" ] || need=1; done
+if [ "$need" = 1 ]; then
+  echo "no .vtt in $YES_DIR: SoccerNarrate runs now (scripts/fpt_yes_run.sh, GPU)"
+  OUT="$YES_DIR" VIDEO_DIR="$VIDEO_DIR" DURATION="$DURATION" HALVES="$HALVES" bash scripts/fpt_yes_run.sh
+else
+  echo "reused: $(ls "$YES_DIR"/*_720p.vtt | tr '\n' ' ')"
+fi
+
+echo "== 3. system packages + Python env of the no flow and the voice ($VENV)"
+command -v ffmpeg >/dev/null || { $SUDO apt-get update -qq; $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null; }
+command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$PATH"; }
+PY="$VENV/bin/python"
+if ! "$PY" -c "import numpy, SoccerNet" 2>/dev/null; then
+  rm -rf "$VENV"
+  uv venv -q "$VENV" --python 3.12 --seed
+  uv pip install -q --python "$PY" numpy tqdm SoccerNet
+fi
+"$PY" -c "import numpy, SoccerNet; print('env OK')"
+
+echo "== 4. pipeline"
+ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR" --video_dir "$VIDEO_DIR" --out "$OUT" --no_llm "$NO_LLM"
+      --tts "$TTS" --python "$PY" --halves $HALVES --duration "$DURATION")
+[ "$FILL_LLM" = 1 ] && [ "$NO_LLM" != template ] && ARGS+=(--fill_llm)
+[ "$NO_LLM" = openai ] && ARGS+=(--no_extra "--min_llm_share 0.6")
+[ -n "${TTS_START:-}" ] && ARGS+=(--tts_start "$TTS_START")
+[ -n "${TTS_END:-}" ] && ARGS+=(--tts_end "$TTS_END")
+[ "${OVERWRITE:-0}" = 1 ] && ARGS+=(--overwrite)
+PYTHONIOENCODING=utf-8 "$PY" -m pipeline.test_pipeline_fill "${ARGS[@]}" 2>&1 | tee "$OUT/run.log"
+
+echo "== 5. output $OUT"
+cat "$OUT/summary.md"
+if [ "${SMALL:-0}" = 1 ] && [ -f "$OUT/video/match_commentary.mp4" ]; then
+  echo "lighter copy (CPU encode, 15-40 min)"
+  ffmpeg -y -loglevel error -i "$OUT/video/match_commentary.mp4" -c:v libx264 -preset veryfast -crf 28 -c:a aac \
+    -b:a 128k "$OUT/video/match_commentary_small.mp4"
+fi
+ls -la "$OUT/video/"*.mp4 2>/dev/null || true
+( cd "$OUT" && tar czf ../fill_output.tgz --exclude=video/clips --exclude='*.mp4' --exclude='*.wav' . )
+echo "packed: $(dirname "$OUT")/fill_output.tgz"
+echo "DONE"

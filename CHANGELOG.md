@@ -3,6 +3,30 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.38 (2026-12-15)
+**Bản test mới "fill": luồng YES (SoccerNarrate, bản paper test) giữ câu sự kiện + câu nền đúng; luồng NO lấp chỗ trống và thay câu nền sai; rồi TTS ra video.** Code cũ không sửa: `pipeline/test_pipeline.py`, `voice/live_scheduler.py` giữ nguyên.
+
+- **File mới:**
+  - `pipeline/fill_check.py`: kiểm tra **trực tiếp** từng câu nền của SoccerNarrate, chỉ dùng dữ liệu trước giờ bóng lăn (đội hình, HLV, trọng tài, giải, vòng, sân) và đồng hồ trận, không đọc tỉ số / bàn thắng / thẻ / thay người. Dùng lại `FactChecker` của `pipeline/check_yes.py` (không có đáp án).
+    - `KEEP`: không có thông tin sai → YES đọc (tên sửa theo cách viết trong đội hình);
+    - `REPLACE`: tên không có trong trận, sân / giải / đội khác, kỷ lục / lịch sử / chuyển nhượng (không kiểm được), nói tỉ số, dẫn trước, ăn mừng hay bàn thắng (trực tiếp thì chưa biết tỉ số; bàn thắng chỉ do câu sự kiện nói) → không đọc, NO nói thay;
+    - `SHORT`: mẩu dưới 3 từ → không đọc.
+    - Thêm: quốc tịch số nhiều ("Norwegians") và tên nước không bị coi là tên người; 2 cầu thủ trùng tên (2 Danilo) vẫn được chấp nhận.
+  - `voice/live_scheduler_fill.py`: một kênh giọng, bước 0,1 s, không nhìn trước. Câu sự kiện ngắt NO như cũ; câu nền KEEP ngắt câu FILL của NO **chỉ ở cuối một câu** (không để lại mẩu cụt), chờ quá 4 s thì bỏ; NO nói vào mọi khoảng lặng (YES im lặng, câu REPLACE / SHORT). Ước lượng tốc độ giọng YES 2,6 từ/s (trước 3,0).
+  - `pipeline/test_pipeline_fill.py`: YES (`.vtt` có sẵn hoặc fake) → câu sự kiện + câu nền đã kiểm tra → kho câu NO (`no_flow_v2 --no_events --live --continuous`, `gpt-4o-mini`) → xếp lịch → `gpt-4o-mini-tts` (tạo clip song song 8 luồng, sau đó `voice/tts_v2.py` ghép) → `video/1_commentary.mp4`, `2_commentary.mp4` và **`match_commentary.mp4`** (nối 2 hiệp). Kèm `background_live.csv` (từng câu nền + lý do), `summary.md`, `report.json`. `--tts fake`: tiếng bíp thay giọng, không tốn tiền.
+  - `scripts/runpod_fill_run.sh`: chạy trên RunPod L40S. Dùng lại `.vtt` của lần chạy v8.37; nếu chưa có thì gọi `scripts/fpt_yes_run.sh` chạy SoccerNarrate trước. Môi trường Python nhẹ riêng cho NO + giọng (`$DATA/envs/no-tts`). Key chỉ lấy từ biến môi trường.
+- **Đã thử trên máy (Brazil–Norway, `.vtt` v8.37, NO bằng khuôn câu, không tốn tiền):**
+
+  | Hiệp | Câu nền KEEP / REPLACE / SHORT | Thời gian có tiếng: sự kiện / YES nền / NO | Có tiếng | Im lặng dài nhất | Giây REPLACE do NO nói |
+  |---|---|---|---|---|---|
+  | 1 | 162 / 203 / 29 | 7% / 18% / 61% | 85% | 18 s | 63% |
+  | 2 | 206 / 204 / 42 | 11% / 20% / 48% | 78% | 26 s | 50% |
+
+  - Lý do REPLACE nhiều nhất: tên không có trong trận (hiệp 1: 258 lần, hiệp 2: 231).
+  - Chuỗi giọng + video: chạy với tiếng bíp và 2 video thử 3 phút → `match_commentary.mp4` dài 6:00, có tiếng. Nhánh OpenAI song song được thử bằng bản giả (8 luồng, 1 clip lỗi được báo và `tts_v2` thử lại).
+- **Còn tồn tại (không đổi trong bản này):** câu sự kiện vẫn gọi "Goal!" khi SoccerNarrate nói có bàn thắng; hiệp 1 thực tế 0-0 nhưng có 16 lần gọi (goal / penalty / red).
+- Các notebook đổi tên sang `_v8.38` (thư mục output bên trong giữ nguyên `yes_v8.37`, để dùng lại kết quả đã chạy).
+
 ## v8.37 (2026-12-10)
 **`scripts/fpt_yes_run.sh` chạy được trên RunPod (L40S, RTX PRO 6000), không chỉ máy ảo FPT.**
 
