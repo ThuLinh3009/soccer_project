@@ -238,9 +238,13 @@ def leak_check(meta, timeline):
         for sentence in re.split(r"(?<=[.!?])\s+", low):
             if reason:
                 break
-            # (a player's goals before the tournament are pre-match facts: 'scored ... before' is not a leak)
-            for group, pat, why in ((scorers, r"\bscores\b|\bscored\b(?!.*\bbefore\b)|goal!|\bthe net\b|from the spot|"
-                                              r"\bopens the scoring\b|\bmakes it\b", "scorer"),
+            # (a player's goals before the tournament are pre-match facts: 'scored ... before' is not a leak;
+            # (v8.42) nor 'has scored five goals at this World Cup so far' of crawler/prekickoff_facts.py: FIFA goals
+            # of the games before kick-off)
+            for group, pat, why in ((scorers, r"\bscores\b|(?<!\bhas )(?<!\bhave )(?<!\bhad )\bscored\b"
+                                              r"(?!.*\b(before|so far|at this world cup|at the tournament)\b)|goal!|"
+                                              r"\bthe net\b|from the spot|\bopens the scoring\b|\bmakes it\b",
+                                     "scorer"),
                                     (subs_on, r"comes? on|came on|replac|\bon for\b|substitution|\bchange\b", "substitute"),
                                     (booked, r"card|book", "card")):
                 hit = next((n for n in group if surname(n) and re.search(rf"\b{re.escape(surname(n))}\b", sentence)

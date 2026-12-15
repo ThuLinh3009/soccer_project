@@ -3,6 +3,41 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.42 (2026-12-15)
+**Crawl thêm fact trước giờ bóng lăn cho luồng NO: FIFA (chính thức) + Wikipedia đúng bản trước giờ bóng lăn.** Module mới `crawler/prekickoff_facts.py`.
+
+- **Vì sao:** kho câu NO cạn vì chỉ có 116 fact (khoảng 10 phút nói không lặp), trong khi cả trận cần khoảng 60 phút. Mỗi fact phải nhắc lại khoảng 6 lần, và luật "10 phút mới được nhắc lại" để lại những lỗ 46–48 s trong kho câu ở hiệp 2.
+- **Chỉ dùng dữ liệu có trước giờ bóng lăn** (trận Brazil–Norway: 20:00 UTC 05/07/2026):
+  - **FIFA API:** chỉ các trận của giải đã đá xong trước giờ bóng lăn (90/104 trận):
+    - số bàn và kiến tạo của từng cầu thủ trong giải;
+    - bàn thắng, bàn thua và số trận giữ sạch lưới của hai đội;
+    - vua phá lưới tạm thời của giải;
+    - đối thủ ở vòng sau;
+    - các lần gặp nhau trước đây (FIFA chỉ có trận World Cup 1998, nên câu nói rõ "tại World Cup", không khẳng định tổng số lần gặp).
+  - **Wikipedia:** lấy bản sửa cuối cùng **trước giờ bóng lăn** của mỗi trang, vì trang hôm nay đã biết kết quả. Ví dụ: `national_teams.csv` cũ ghi thành tích World Cup tốt nhất của Norway là "Quarter-finals (2026)". Trang gồm:
+    - 52 cầu thủ: nơi sinh, chiều cao, lò đào tạo, CLB hiện tại và năm đến, các CLB cũ, số trận và bàn ở CLB cũ, năm lên tuyển, các tuyển trẻ, danh hiệu (theo từng CLB; bỏ á quân), câu mở đầu bài viết;
+    - 2 HLV, 2 đội tuyển (biệt danh, kỷ lục khoác áo, vua phá lưới, lần đầu dự World Cup), trang "<đội> at the FIFA World Cup", sân MetLife, trang giải.
+- **Không có LLM trong bước crawl:** fact sinh từ hộp thông tin và mục danh hiệu theo câu mẫu cố định; câu mở đầu bài lấy nguyên văn (chỉ bỏ phần trong ngoặc, "He" đổi thành tên).
+- **Kiểm tra chéo; mâu thuẫn thì bỏ fact và ghi lý do vào `rejected.csv`:**
+  - nơi sinh: so với Wikidata và FIFA;
+  - chiều cao: so với FIFA (lệch quá 2 cm thì bỏ);
+  - CLB hiện tại: so với danh sách đội hình World Cup;
+  - số trận và bàn cho tuyển: chỉ dùng khi hộp thông tin được cập nhật sau trận gần nhất của đội, số trận nằm trong khoảng hợp lệ, và số bàn đúng bằng số bàn trước giải cộng số bàn FIFA ghi trong giải.
+- **Output** `<metadata>/prekickoff/`:
+  - `facts.csv`: mỗi fact có nguồn, link phiên bản Wikipedia và thời điểm;
+  - `rejected.csv`, `sources.csv`;
+  - `raw/` (bộ nhớ đệm: chạy lại không gửi yêu cầu mới).
+- **Lịch sự với Wikipedia:**
+  - mỗi trang chỉ hỏi mã phiên bản, nội dung tải gộp 50 trang một lần, 1,5 s giữa hai yêu cầu, chờ theo `Retry-After`;
+  - `--contact` (biến `WIKI_CONTACT`) thêm liên hệ vào User-Agent theo chính sách robot của Wikimedia;
+  - `--offline` chỉ dùng bộ nhớ đệm.
+- **Nối vào luồng NO:**
+  - `commentary/script_v2.py`: `MatchContext` đọc `prekickoff/facts.csv`, chỉ những dòng trước giờ bóng lăn. `Filler` thêm mỗi fact thành một mục; nhóm mới: `career`, `honours`, `tourn`, `history`, `coach`, `stadium`, mỗi nhóm có thời gian chờ riêng. Fact của cầu thủ đá chính đi trước, các cầu thủ luân phiên nhau;
+  - `commentary/no_flow_v2.py`: bộ kiểm tra lộ kết quả không còn báo nhầm câu "X has scored five goals at this World Cup so far" (số liệu trước trận). "X scored in the first half" vẫn bị chặn.
+- **Đã thử trên máy** (FIFA đầy đủ + 5 trang cầu thủ, vì Wikipedia tạm chặn sau lần chạy đầu gửi quá dày):
+  - 171 fact; 1 fact bị loại (nơi sinh của Gabriel Magalhães: Wikipedia và Wikidata khác nhau);
+  - kho câu NO cả trận (mẫu câu, không LLM): 285 fact khác nhau (trước 116), không còn lỗ nào trên 15 s (trước có 36 lỗ, dài nhất 48 s).
+
 ## v8.41 (2026-12-15)
 **Bản test "fill": một giọng ash, câu NO đọc theo phong cách YES, không câu nào trễ quá 20 s, không im lặng quá 20 s.**
 

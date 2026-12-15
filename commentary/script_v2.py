@@ -14,6 +14,7 @@ import os
 import random
 import re
 import string
+from collections import Counter
 from dataclasses import dataclass, field
 
 # ---------------------------------------------------------------- small helpers
@@ -201,6 +202,11 @@ class MatchContext:
         self.squads = read_csv(os.path.join(d, "wikipedia", "squads.csv"))  # club, caps before the tournament
         self.path = [r for r in read_csv(os.path.join(d, "tournament_path.csv"))
                      if r.get("finished", "True") == "True" and (not date or r.get("date", "") < date)]
+        # (v8.42) crawler/prekickoff_facts.py: FIFA (the tournament before kick-off, head to head) and Wikipedia as
+        # it was before kick-off (players, coaches, teams, stadium); a row dated at / after kick-off is never read
+        ko = self.info.get("date_utc", "")
+        self.prekickoff = [r for r in read_csv(os.path.join(d, "prekickoff", "facts.csv"))
+                           if r.get("text") and (not ko or not r.get("as_of") or r["as_of"] < ko)]
         self.enriched = self._enrich_players()
         comp = self.info.get("competition", "")
         self.gender = "women" if re.search(r"women|wsl|féminine|frauen", comp, re.I) else "men"
@@ -793,7 +799,7 @@ POSITION_WORDS = {"GK": "in goal", "DF": "in defence", "MF": "in midfield", "FW"
 UNIT_TEXT = {"DF": ["{team}'s back line: {names}.", "In defence for {team}: {names}."],
              "MF": ["In the {team} midfield: {names}.", "{team}'s midfield today: {names}."],
              "FW": ["Up front for {team}: {names}.", "Leading the line for {team}: {names}."]}
-PLAYER_CATS = ("player", "unit", "club", "caps")  # items about players who may have gone off
+PLAYER_CATS = ("player", "unit", "club", "caps", "career", "honours")  # items about players who may have gone off
 LINEUP_CATS = ("player", "unit", "bench")  # (v8.0) live: who plays where / who is on the bench, stale after a change
 MONTHS = "January February March April May June July August September October November December".split()
 
@@ -837,9 +843,11 @@ class Filler:
     Dynamic items (score, clock, recap) are made from the time of the line."""
 
     COOLDOWN = {"stats": 40, "score": 240, "clock": 300, "recap": 150, "player": 30, "unit": 45, "team": 45,
-                "form": 45, "h2h": 60, "venue": 90, "bench": 90, "club": 40, "caps": 40, "squad": 60, "path": 60}
-    ORDER = ["player", "team", "unit", "club", "stats", "path", "form", "caps", "venue", "squad", "h2h", "bench",
-             "recap", "score", "clock"]
+                "form": 45, "h2h": 60, "venue": 90, "bench": 90, "club": 40, "caps": 40, "squad": 60, "path": 60,
+                # (v8.42) facts of crawler/prekickoff_facts.py
+                "career": 25, "honours": 35, "tourn": 45, "history": 60, "coach": 90, "stadium": 120}
+    ORDER = ["player", "career", "team", "unit", "club", "honours", "stats", "path", "tourn", "form", "caps",
+             "history", "venue", "squad", "coach", "h2h", "bench", "stadium", "recap", "score", "clock"]
     # what the yes flow (or the FIFA stand-in) saw, counted per half: kind -> (keywords, singular, plural)
     ACTIONS = {"corner": (r"corner", "corner", "corners"), "foul": (r"\bfoul", "foul", "fouls"),
                "shot": (r"\bshot|attempt|effort|strike|header", "attempt on goal", "attempts on goal"),
@@ -968,6 +976,19 @@ class Filler:
             f"We're at {v['stadium']} in {v['city']}." if v["stadium"] and v["city"] else None)
         add("competition", "venue", f"This is {v['competition']}, {v['round_phrase']}."
             if v["competition"] and v["round_phrase"] else None)
+        # (v8.42) facts known before kick-off (FIFA + Wikipedia before kick-off): starters' facts first, then the bench
+        # (players take turns: the first fact of each player, then the second... not ten honours of one in a row)
+        starters_names = {r["name"] for side, _ in sides for r in starters[side]}
+        seen = Counter()
+        ranked = []
+        for r in ctx.prekickoff:
+            seen[r.get("subject", "")] += 1
+            ranked.append((r.get("subject") not in starters_names, seen[r.get("subject", "")], len(ranked), r))
+        for *_, r in sorted(ranked, key=lambda x: x[:3]):
+            cat = r.get("category") or "history"
+            if cat not in self.COOLDOWN:
+                cat = "history"
+            add(f"pk:{r['key']}", cat, r["text"], r.get("alt") or None)
         return items
 
     # ---------------- (v7.6) facts of the multi-source crawl (all known before kick-off)
