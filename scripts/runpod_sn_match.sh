@@ -31,7 +31,7 @@
 #   read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY
 #   DATA=/workspace/data bash scripts/runpod_sn_match.sh                         # whole game
 #   HALVES=1 TTS_START=10:00 TTS_END=15:00 DATA=/workspace/data bash scripts/runpod_sn_match.sh   # cheap first look
-# Every option of scripts/runpod_fill_run.sh works (NO_LLM, TTS, VOICE_YES, OVERWRITE, SMALL ...).
+# Every option of scripts/runpod_fill_run.sh works (NO_LLM, TTS, VOICE_YES, OVERWRITE, SMALL, (v8.48) VIDEO=0 ...).
 #
 # Back on the PC: copy $DATA/output/fill_v8.47/fill_output.tgz (and the videos you want), unpack to
 # <out>/<GAME>, then every score of YES and NO with the labels, one command (v8.47):

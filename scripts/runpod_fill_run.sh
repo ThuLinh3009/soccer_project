@@ -25,6 +25,8 @@
 #                            OpenRouter TTS model)   HALVES="1 2"   DURATION=0 (first N s of each half)
 #   TTS_START=10:00 TTS_END=15:00 (voice of one part only, with HALVES=1: a cheap first look)
 #   SMALL=1                  also a lighter copy of the match video (H.264 CRF 28: ~3x smaller to download)
+#   VIDEO=0                  (v8.48) no video with commentary: the voice clips and audio_timeline.json are still made
+#                            (every metric is computed from them), only the ffmpeg mux into mp4 is left out
 #   VOICE_YES= VOICE_NO=     voices; empty = the engine's: Puck (openrouter Gemini; also Fenrir, Charon, Orus ...)
 #                            or ash (openai), one voice for every line (v8.41)
 #   NO_STYLE=yes|presenter   (v8.41) the no lines said in the style of the yes lines (default) or as a presenter
@@ -97,9 +99,10 @@ fi
 "$PY" -c "import numpy, SoccerNet; print('env OK')"
 
 echo "== 4. pipeline"
-ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR" --video_dir "$VIDEO_DIR" --out "$OUT" --no_llm "$NO_LLM"
+ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR" --out "$OUT" --no_llm "$NO_LLM"
       --tts "$TTS" --python "$PY" --halves $HALVES --duration "$DURATION"
       --no_style "$NO_STYLE" --max_late "$MAX_LATE" --max_gap "$MAX_GAP")
+[ "${VIDEO:-1}" = 1 ] && ARGS+=(--video_dir "$VIDEO_DIR")  # (v8.48) VIDEO=0: no mp4
 [ -n "$VOICE_YES" ] && ARGS+=(--voice_yes "$VOICE_YES")
 [ -n "$VOICE_NO" ] && ARGS+=(--voice_no "$VOICE_NO")
 [ -n "$TTS_MODEL" ] && ARGS+=(--tts_model "$TTS_MODEL")

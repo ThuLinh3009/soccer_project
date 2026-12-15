@@ -3,6 +3,12 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.48 (2026-12-16)
+**Tuỳ chọn `VIDEO=0` cho `scripts/runpod_fill_run.sh` / `runpod_sn_match.sh`: không ghép video có lời bình.**
+
+- Vẫn tạo clip giọng và `video/audio_timeline.json`, vì mọi metric "nghe được" tính từ đó: recall và độ trễ khi nghe, khoảng lặng, câu NO bị cắt. Chỉ bỏ bước ffmpeg ghép mp4, nên không truyền `--video_dir` cho `pipeline/test_pipeline_fill.py`.
+- Dùng cho lần chạy trận Newcastle–Chelsea trên RunPod: người dùng chỉ cần metric, không cần video.
+
 ## v8.47 (2026-12-16)
 **Trận Newcastle Utd 2–2 Chelsea: thêm fact Wikipedia trước ngày đấu cho luồng NO, chấm cả YES lẫn NO bằng một lệnh, và chạy lại từ đầu trên RunPod L40S.**
 
