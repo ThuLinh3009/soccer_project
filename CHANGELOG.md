@@ -3,6 +3,57 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.47 (2026-12-16)
+**Trận Newcastle Utd 2–2 Chelsea: thêm fact Wikipedia trước ngày đấu cho luồng NO, chấm cả YES lẫn NO bằng một lệnh, và chạy lại từ đầu trên RunPod L40S.**
+
+- **`crawler/prekickoff_club.py` (mới): fact Wikipedia trước trận cho trận CLB.**
+  - FIFA không có dữ liệu Ngoại hạng Anh, nên nguồn duy nhất là Wikipedia, mỗi trang lấy **bản sửa cuối cùng trước 00:00 UTC ngày thi đấu** (26/09/2015). Không lấy giờ bóng lăn vì giờ trong SoccerNet ("18:30") không phải UTC thật (thực tế 16:30 UTC); lấy mốc đầu ngày để chắc chắn không lọt tin tức trong ngày.
+  - Trang được đọc: mọi cầu thủ trong danh sách (đá chính và dự bị), hai HLV, hai CLB, sân St James' Park, trang "2015–16 Premier League" và trang mùa 2015–16 của từng CLB.
+  - Tìm đúng trang cầu thủ: dùng tìm kiếm Wikipedia để có các ứng viên, rồi chỉ giữ trang mà **bản trước ngày đấu** là tiểu sử cầu thủ và có **CLB hiện tại đúng là CLB của trận này**. Tên một chữ (Pedro, Oscar, Willian, Kenedy, Ramires) cũng xử lý được. Không trang nào qua được kiểm tra thì cầu thủ đó không có fact (ghi vào `rejected.csv`).
+  - Dùng lại các hàm của `crawler/prekickoff_facts.py` (v8.42): câu cố định từ infobox, danh hiệu, và nguyên câu trong phần mở đầu bài. Không có LLM, không bịa.
+  - Số trận / bàn cho đội tuyển của cầu thủ CLB **không dùng** (không có nguồn thứ hai để đối chiếu). Chỉ giữ "ra mắt đội tuyển năm …" và các cấp trẻ.
+  - Kết quả trận này:
+    - **715 fact** cho 42 chủ thể: 401 sự nghiệp, 265 danh hiệu, 18 lịch sử CLB, 18 HLV, 8 sân, 5 giải. Đủ 36/36 cầu thủ (kể cả Falcao, đang được Monaco cho mượn) và cả 2 HLV, từ 45 trang Wikipedia.
+    - Bản sửa mới nhất trong các trang đã đọc: 25/09/2015 23:32 UTC.
+    - 27 fact bị loại: 26 về số trận / bàn ở đội tuyển, và 1 câu "Falcao joined Monaco" vì CLB không khớp Chelsea.
+  - Đội tuyển chính là đội có nhiều trận nhất trong infobox (Fàbregas là Tây Ban Nha, không phải đội Catalonia không chính thức). Cầu thủ đang được cho mượn vẫn được nhận.
+  - Tìm kiếm Wikipedia bị giới hạn tốc độ (lỗi 429): lần chạy đầu mất khoảng 40 phút. Các lần sau đọc cache `prekickoff/raw/` (`--offline`), không gửi request nào.
+- **`crawler/prekickoff_facts.py`:**
+  - `person_facts` nhận `ctx["club_match"]` và `ctx["nation"]`. Trước đây đội tuyển được so với tên đội của trận, nên với trận CLB sẽ ghi sai "played for Newcastle Utd at youth level".
+  - HLV: lấy **lần dẫn dắt cuối cùng** ở đội này (Mourinho: Chelsea 2004–07 rồi từ 2013). Trước đây lấy lần đầu, nên ra câu sai "took charge of Chelsea in 2004".
+  - Một mùa trong một năm: "In 2009, … played 21 league games …" thay cho "Between 2009, …".
+  - Các dòng đánh số trong infobox có chỗ trống (Mourinho: dòng HLV 1 rồi 5–10) không còn làm dừng việc đọc. Bỏ các vai "(coach)", vì đó là trợ lý chứ không phải HLV trưởng.
+- **`evaluation/eval_sn_match.py` (mới): một lệnh trên PC chấm cả YES và NO bằng nhãn của trận, ra báo cáo tiếng Việt `eval/BAO_CAO.md`.**
+  1. YES, những gì SoccerNarrate nói (`check_yes --labels_dir`): recall theo từng loại sự kiện, precision, độ trễ, câu nền của SoccerNarrate đúng hay sai.
+  2. YES, tên cầu thủ (cùng thước đo với baseline 45 trận, `yes_flow/evaluate.py`): tên có trong trận không, cầu thủ có đang trên sân không, có nêu đúng tên người ghi bàn / bị thẻ không.
+  3. YES + NO, những gì nghe được (`compare_versions --labels_dir`): recall và độ trễ của câu sự kiện theo lúc clip thật sự phát, tỉ lệ LLM, lộ kết quả, câu lặp, khoảng lặng dài nhất…
+  4. **Mới: câu NO có đúng không.** Mỗi câu NO nghe được, và mọi câu trong kho NO, được kiểm tra:
+     - tên, tỉ số, phút, sân, giải so với nhãn tại đúng giây đó;
+     - đối chiếu với **fact nguồn** của câu: LLM chỉ được diễn đạt lại, mọi con số hay tên mới mà fact nguồn không có thì ghi UNSUPPORTED;
+     - kết luận theo thứ tự WRONG > UNSUPPORTED > DOUBT > OK / SOURCED;
+     - tỉ số các trận cũ (phong độ, đối đầu) lấy từ fact nguồn không bị tính nhầm là tỉ số trận này;
+     - câu NO bị cắt giữa chừng vì câu sự kiện YES chen vào được chấm theo câu gốc và đếm riêng;
+     - kiểm tra lộ tương lai: nói tỉ số chung cuộc trước bàn cuối, nói số khán giả, nói về kết thúc trận.
+- **`scripts/runpod_sn_match.sh`:**
+  - Thư mục mới `yes_v8.47/`, `fill_v8.47/`. **Chạy hoàn toàn từ đầu trên RunPod**: không dùng .vtt Modal, không dùng kho NO cũ, không dùng clip giọng cũ. Script dừng nếu thư mục không rỗng, trừ khi đặt `RESUME=1` (để chạy tiếp sau khi bị ngắt).
+  - In số fact Wikipedia; cảnh báo nếu chưa có `prekickoff/facts.csv`.
+  - Ghi sẵn lệnh chấm một bước trên PC.
+- **Đã kiểm tra trên máy** (hiệp 2, .vtt Modal chỉ dùng để thử cục bộ, NO viết bằng template, giọng giả):
+  - So với v8.46 (chưa có fact Wikipedia):
+    - kho câu NO: 237 → 460 câu;
+    - số fact khác nhau: 68 → 326;
+    - câu nghe bị lặp: 86 → 39;
+    - số fact khác nhau được nghe: 181;
+    - khoảng lặng dài nhất: 13,7 s → 9,1 s.
+  - `eval_sn_match`: 276 câu NO được nghe, 0 WRONG, 0 UNSUPPORTED, 0 câu lộ kết quả. YES (.vtt Modal, hiệp 2): recall 21,9% (28/128), precision 29,5%.
+  - Kiểm tra trên câu mẫu:
+    - LLM thêm "from Ajax for 12 million pounds" → UNSUPPORTED;
+    - "Newcastle lead 2-0" khi tỉ số thật là 1-0 → WRONG;
+    - nói "2-2" trước bàn cuối → bị gắn cờ lộ kết quả.
+  - **Phát hiện (chưa sửa):** 86 câu NO bị câu sự kiện YES cắt ngang, trong đó **37 câu bị cắt giữa câu**, ví dụ "St James' Park has been the home ground of Newcastle United since 1892 and". Báo cáo đếm riêng loại này.
+  - Máy này không có ffmpeg nên không ghép được video; trên pod có ffmpeg.
+  - Chưa chạy thử với OpenRouter: máy không có `OPENROUTER_API_KEY`. Lần chạy RunPod sẽ là lần đầu luồng NO dùng LLM với fact mới.
+
 ## v8.46 (2026-12-15)
 **Trận test mới có nhãn: `england_epl/2015-2016/2015-09-26 - 19-30 Newcastle Utd 2 - 2 Chelsea`.** Trận này nằm trong 45 trận test SoccerNarrate để riêng (không có trong tập train), và chưa từng dùng để tinh chỉnh gì. Pipeline chạy giống Brazil–Norway (live, không nhìn trước), nhưng chấm điểm bằng **nhãn SoccerNet** `Labels-v2` (thời gian video, chính xác khoảng 1 s) thay cho timeline FIFA.
 

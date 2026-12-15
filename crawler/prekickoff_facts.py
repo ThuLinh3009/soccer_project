@@ -372,9 +372,7 @@ def numbered(box, prefix, fields, n=40):
     rows = []
     for i in range(1, n):
         row = {f: plain(raw_param(box, f"{prefix.get(f, f)}{i}")) for f in fields}
-        if not any(row.values()):
-            if i > 3:
-                break
+        if not any(row.values()):  # (v8.47) gaps are skipped, not the end (Mourinho: manager rows 1, then 5-10)
             continue
         rows.append(row)
     return rows
@@ -547,22 +545,31 @@ def person_facts(F, page, name, team, role, ctx):
             if caps < 15 or k >= 3:
                 continue
             k += 1
-            spell = f"{c['from']} and {c['to']}" if c["from"] != c["to"] else str(c["from"])
+            # (v8.47) one year: "In 2009, ..." (was "Between 2009, ...")
+            spell = f"Between {c['from']} and {c['to']}" if c["from"] != c["to"] else f"In {c['from']}"
             F.add(f"spell:{name}:{c['club']}", cat, name, team,
-                  f"Between {spell}, {name} played {caps} league games for {c['club']}" +
+                  f"{spell}, {name} played {caps} league games for {c['club']}" +
                   (f" and scored {goals}." if goals else "."), **ref)
         # national team
         nat = national_rows(box)
-        senior = [r for r in nat if norm(r["team"]) == norm(team)]
-        youth_teams = [r for r in nat if r not in senior and re.search(r"U-?\d\d", r["team"])]
+        # (v8.47) a club match: the player's national team comes from ctx["nation"] (crawler/prekickoff_club.py)
+        club_match = bool(ctx.get("club_match"))
+        nation = ctx.get("nation") or ("" if club_match else team)
+        senior = [r for r in nat if nation and norm(r["team"]) == norm(nation)]
+        youth_teams = [r for r in nat if r not in senior and re.search(r"U-?\d\d", r["team"])] if nation else []
         if senior and senior[0]["from"]:
-            F.add(f"debut:{name}", cat, name, team, f"{name} has played for {team} since {senior[0]['from']}.", **ref)
+            F.add(f"debut:{name}", cat, name, team,
+                  f"{name} made his senior debut for {nation} in {senior[0]['from']}." if club_match else
+                  f"{name} has played for {team} since {senior[0]['from']}.", **ref)
         if youth_teams:
             ages = sorted({int(re.search(r"U-?(\d\d)", r["team"]).group(1)) for r in youth_teams})
             F.add(f"youthint:{name}", cat, name, team,
-                  f"{name} played for {team} at youth level, from under-{ages[0]} to under-{ages[-1]}."
-                  if len(ages) > 1 else f"{name} played for {team} at under-{ages[0]} level.", **ref)
-        if senior:
+                  f"{name} played for {nation} at youth level, from under-{ages[0]} to under-{ages[-1]}."
+                  if len(ages) > 1 else f"{name} played for {nation} at under-{ages[0]} level.", **ref)
+        if senior and club_match:  # no second source for the caps of a club player: no numbers
+            F.reject(f"natcaps:{name}", f"{name}: {senior[-1]['caps']} caps for {nation}",
+                     "club match: caps not checked against a second source", "Wikipedia")
+        elif senior:
             caps, goals = re.sub(r"\D", "", senior[-1]["caps"]), re.sub(r"\D", "", senior[-1]["goals"])
             upd = update_date(box, "nationalteam-update")
             last = ctx.get("team_last_game")
@@ -589,12 +596,16 @@ def person_facts(F, page, name, team, role, ctx):
         for r in rows:
             a, b = years_of(r["years"])
             t = re.sub(r"\s*\((caretaker|interim|assistant)\)", "", r["team"], flags=re.I).strip()
-            if t and "assistant" not in r["team"].lower():
+            # (v8.47) "Queens Park Rangers (coach)": a coach under the manager, not the manager
+            if t and "assistant" not in r["team"].lower() and not re.search(r"\((first[- ]team )?coach\)", t, re.I):
                 jobs.append((a, b, t))
-        here = next((j for j in jobs if norm(j[2]) == norm(team) or norm(team) in norm(j[2])), None)
+        # (v8.47) the current spell is the LAST job at this team (Mourinho: Chelsea 2004-07, then again from 2013),
+        # and "before" is the jobs before it, without this team
+        same = lambda j: norm(j[2]) == norm(team) or norm(team) in norm(j[2])
+        here = next((j for j in reversed(jobs) if same(j)), None)
         if here and here[0]:
             F.add(f"coachsince:{name}", cat, name, team, f"{name} took charge of {team} in {here[0]}.", **ref)
-        before = [j[2] for j in jobs if j is not here]
+        before = [j[2] for j in (jobs[:jobs.index(here)] if here else jobs) if not same(j)]
         if before:
             F.add(f"coachclubs:{name}", cat, name, team,
                   f"Before {team}, {name} coached {name_list(list(dict.fromkeys(before))[-5:])}.", **ref)
