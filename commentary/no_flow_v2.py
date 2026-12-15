@@ -19,6 +19,7 @@ New version next to commentary/no_flow_llm.py (v1, ElevenLabs, kept unchanged). 
   and the clock, and a recap of the goals, cards and changes so far. Topics take turns; nothing is repeated within
   15 minutes until everything has been said. FILL lines are templates (no LLM call: hundreds of lines a match, far
   above the free quota) unless --fill_llm.
+- (v8.45) --llm openrouter: the same, through OpenRouter (openai/gpt-4o-mini, key in OPENROUTER_API_KEY).
 - (v5.9) --llm openai: an OpenAI chat model (--openai_model gpt-4o-mini, key in OPENAI_API_KEY) writes the lines,
   then voice/tts_v2.py --engine openai (gpt-4o-mini-tts) reads them. --llm_half / --llm_start / --llm_end: the LLM only for
   the demo part (the other lines stay templates): a continuous match has 1000+ lines.
@@ -309,14 +310,18 @@ def main(args):
         pool = ModelPool(args.llm_model)
         system = SYSTEM_PROMPT.format(language=args.language) + (LIVE_RULES if args.live else "")
         print(f"Gemini backend {llm.backend}, models (in order) {', '.join(pool.models)}")
-    elif args.llm == "openai":  # (v5.9) gpt-4o-mini writes the lines; voice/tts_v2.py --engine openai reads them
-        from api.gemini_client import ModelPool, read_key
-        from api.openai_client import OpenAIChat
+    elif args.llm in ("openai", "openrouter"):  # (v5.9) gpt-4o-mini writes the lines; (v8.45) or the same model
+        from api.gemini_client import ModelPool, read_key  # through OpenRouter (openai/gpt-4o-mini, OPENROUTER_API_KEY)
+        from api.openai_client import OpenAIChat, OpenRouterChat, openrouter_model
         rpm = 300 if args.rpm is None else args.rpm
-        llm = OpenAIChat(read_key("OPENAI_API_KEY"), min_interval=60.0 / rpm if rpm else 0)
+        if args.llm == "openrouter":
+            args.openai_model = ",".join(openrouter_model(m.strip()) for m in args.openai_model.split(","))
+            llm = OpenRouterChat(read_key("OPENROUTER_API_KEY"), min_interval=60.0 / rpm if rpm else 0)
+        else:
+            llm = OpenAIChat(read_key("OPENAI_API_KEY"), min_interval=60.0 / rpm if rpm else 0)
         pool = ModelPool(args.openai_model)
         system = SYSTEM_PROMPT.format(language=args.language) + (LIVE_RULES if args.live else "")
-        print(f"OpenAI LLM {', '.join(pool.models)}")
+        print(f"{'OpenRouter' if args.llm == 'openrouter' else 'OpenAI'} LLM {', '.join(pool.models)}")
     t0, t1 = clock(args.llm_start), clock(args.llm_end)
 
     def llm_here(line):  # --llm_half / --llm_start / --llm_end: the LLM only for the demo part (the rest: templates)
@@ -385,7 +390,7 @@ def main(args):
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "commentary_timeline.json"), "w", encoding="utf-8") as f:
         json.dump({"game": game, "script": "2.0", "events_source": source, "live": args.live, "llm": args.llm,
-                   "llm_model": (args.openai_model if args.llm == "openai" else args.llm_model) if llm else None, "half_lengths": half_lens, "gender": ctx.gender,
+                   "llm_model": (args.openai_model if args.llm in ("openai", "openrouter") else args.llm_model) if llm else None, "half_lengths": half_lens, "gender": ctx.gender,
                    "wps": args.wps, "gap": args.gap, "comments": timeline}, f, indent=2, ensure_ascii=False)
     with open(os.path.join(out_dir, "commentary_timeline.txt"), "w", encoding="utf-8") as f:
         for c in timeline:
@@ -435,9 +440,12 @@ if __name__ == "__main__":
     src.add_argument("--no_events", action="store_true",
                      help="(v8.7) no events at all: the line pool for voice/live_scheduler.py, which places the lines "
                           "second by second while the yes flow speaks (streaming, no look-ahead)")
-    p.add_argument("--llm", choices=["gemini", "openai", "template"], default="gemini",
-                   help="gemini | openai (v5.9: OpenAI chat model, key in OPENAI_API_KEY) | template (no LLM)")
-    p.add_argument("--openai_model", default="gpt-4o-mini", help="--llm openai: chat model that writes the lines")
+    p.add_argument("--llm", choices=["gemini", "openai", "openrouter", "template"], default="gemini",
+                   help="gemini | openai (v5.9: OpenAI chat model, key in OPENAI_API_KEY) | openrouter (v8.45: the "
+                        "same model through OpenRouter, openai/gpt-4o-mini, key in OPENROUTER_API_KEY) | template")
+    p.add_argument("--openai_model", default="gpt-4o-mini",
+                   help="--llm openai / openrouter: chat model that writes the lines (openrouter: gpt-4o-mini -> "
+                        "openai/gpt-4o-mini; any OpenRouter model id works, e.g. openai/gpt-4.1-mini)")
     p.add_argument("--llm_half", type=int, default=0, help="the LLM only for lines of this half (0 = both)")
     p.add_argument("--llm_start", default=None, help="the LLM only from this time of the half (MM:SS), e.g. the "
                                                    "demo part; the other lines stay templates (saves time and cost)")

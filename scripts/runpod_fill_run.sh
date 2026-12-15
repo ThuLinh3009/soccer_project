@@ -6,8 +6,9 @@
 #
 #   tmux new -s fill                                  # always in tmux: a lost SSH does not stop the run
 #   cd /workspace/soccer_project && git pull
-#   read -s OPENAI_API_KEY; export OPENAI_API_KEY     # paste the key (not shown, never written to a file)
-#   read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY   # (v8.44) the voice through OpenRouter, the same way
+#   read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY   # paste the key (not shown, never written to a file);
+#                                                     # (v8.45) one key: gpt-4o-mini writes, gemini TTS reads
+#   (NO_LLM=openai or TTS=openai only: read -s OPENAI_API_KEY; export OPENAI_API_KEY)
 #   DATA=/workspace/data bash scripts/runpod_fill_run.sh
 #
 # Needs on the pod (copy with scp / runpodctl from the PC):
@@ -18,7 +19,8 @@
 # fpt_yes_run.sh runs SoccerNarrate on the GPU first (~0.8 s per video second on an L40S: ~90 min for the match).
 #
 # Options (environment):
-#   NO_LLM=openai|template   FILL_LLM=1 (gpt-4o-mini also writes the FILL lines, most of the lines)
+#   NO_LLM=openrouter|openai|template  (v8.45: openrouter by default = openai/gpt-4o-mini through OpenRouter)
+#                            FILL_LLM=1 (gpt-4o-mini also writes the FILL lines, most of the lines)
 #   TTS=openrouter|openai|fake|none  (v8.44: openrouter by default, OPENROUTER_API_KEY; TTS_MODEL=... another
 #                            OpenRouter TTS model)   HALVES="1 2"   DURATION=0 (first N s of each half)
 #   TTS_START=10:00 TTS_END=15:00 (voice of one part only, with HALVES=1: a cheap first look)
@@ -27,7 +29,8 @@
 #                            or ash (openai), one voice for every line (v8.41)
 #   NO_STYLE=yes|presenter   (v8.41) the no lines said in the style of the yes lines (default) or as a presenter
 #   MAX_LATE=20 MAX_GAP=15   (v8.41) no line more than 20 s late; silences of the real audio over 15 s get more lines
-#   OVERWRITE=1              write the no-flow pool again (e.g. after a change of NO_LLM)
+#   OVERWRITE=1              write the no-flow pool again (e.g. after a change of NO_LLM; a pool written by
+#                            gpt-4o-mini through OpenAI is the same model: it can be kept)
 # Cost (whole match, estimate): gpt-4o-mini ~1500 lines < 0.5 USD; voice ~100 min of speech: gemini-3.8-flash-tts
 # through OpenRouter ~1.2-1.5 USD, gpt-4o-mini-tts ~1.5-2 USD. The voice clips are kept: running again costs nothing for the lines already spoken.
 # Output: $OUT/video/match_commentary.mp4 (+ 1_/2_commentary.mp4), $OUT/summary.md, timeline/, background_live.csv,
@@ -42,7 +45,7 @@ VIDEO_DIR=${VIDEO_DIR:-$DATA/video/$GAME}
 META=${META:-$DATA/metadata/$GAME}
 YES_DIR=${YES_DIR:-$DATA/output/yes_v8.37/$GAME}
 OUT=${OUT:-$DATA/output/fill_v8.38/$GAME}
-NO_LLM=${NO_LLM:-openai}
+NO_LLM=${NO_LLM:-openrouter}
 FILL_LLM=${FILL_LLM:-1}
 TTS=${TTS:-openrouter}
 VOICE_YES=${VOICE_YES:-}
@@ -65,7 +68,7 @@ done
 if [ "$NO_LLM" = openai ] || [ "$TTS" = openai ]; then
   [ -n "${OPENAI_API_KEY:-}" ] || { echo "STOP: no OPENAI_API_KEY: read -s OPENAI_API_KEY; export OPENAI_API_KEY"; exit 1; }
 fi
-if [ "$TTS" = openrouter ]; then
+if [ "$NO_LLM" = openrouter ] || [ "$TTS" = openrouter ]; then
   [ -n "${OPENROUTER_API_KEY:-}" ] || { echo "STOP: no OPENROUTER_API_KEY: read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY"; exit 1; }
 fi
 echo "video $VIDEO_DIR | metadata $META | out $OUT | no flow $NO_LLM (fill $FILL_LLM) | voice $TTS ${TTS_MODEL:-(default model)} (${VOICE_YES:-default} / ${VOICE_NO:-default}, no style $NO_STYLE)"
@@ -99,7 +102,7 @@ ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR" --video_dir "$VIDEO_DIR" --out
 [ -n "$VOICE_NO" ] && ARGS+=(--voice_no "$VOICE_NO")
 [ -n "$TTS_MODEL" ] && ARGS+=(--tts_model "$TTS_MODEL")
 [ "$FILL_LLM" = 1 ] && [ "$NO_LLM" != template ] && ARGS+=(--fill_llm)
-[ "$NO_LLM" = openai ] && ARGS+=(--no_extra "--min_llm_share 0.6")
+{ [ "$NO_LLM" = openai ] || [ "$NO_LLM" = openrouter ]; } && ARGS+=(--no_extra "--min_llm_share 0.6")
 [ -n "${TTS_START:-}" ] && ARGS+=(--tts_start "$TTS_START")
 [ -n "${TTS_END:-}" ] && ARGS+=(--tts_end "$TTS_END")
 [ "${OVERWRITE:-0}" = 1 ] && ARGS+=(--overwrite)

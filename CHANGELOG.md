@@ -3,6 +3,32 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.45 (2026-12-15)
+**Phần viết lời luồng NO cũng qua OpenRouter: `openai/gpt-4o-mini`.** Vẫn là gpt-4o-mini như từ v5.9, chỉ đổi đường gọi. Cả viết (gpt-4o-mini) lẫn đọc (gemini-3.8-flash-tts, v8.44) giờ chỉ cần **một key `OPENROUTER_API_KEY`**, không cần `OPENAI_API_KEY`.
+
+- **Vì sao vẫn là gpt-4o-mini:**
+  - Kiến thức của model dừng ở 10/2023, trước trận Brazil–Norway (05/07/2026), nên model không thể biết kết quả.
+  - Cùng model với kho câu và số đo của các phiên bản trước, nên vẫn so sánh được.
+  - Giá $0,15 / $0,60 cho 1M token vào / ra.
+  - Các model ra sau 07/2026 (gemini-3.6/3.7/3.8-flash, claude-haiku-5.5) không công bố mốc kiến thức, nên không dùng.
+- **`api/openai_client.py`:**
+  - Class mới `OpenRouterChat`: gọi `https://openrouter.ai/api/v1/chat/completions`, request giống OpenAI.
+  - Tên model không có nhà cung cấp thì tự thêm `openai/`, ví dụ `gpt-4o-mini` thành `openai/gpt-4o-mini`.
+  - Lỗi 402 `in_flight_budget_exhausted`: đợi 2–5 s rồi gửi lại, tối đa 60 lần, giống phần giọng đọc. Lỗi 401 và 402 khác được coi là hết quota, LLM dừng và các câu còn lại dùng câu mẫu như trước.
+  - `python -m api.openai_client --check --openrouter` để kiểm tra key.
+- **`commentary/no_flow_v2.py`:** thêm `--llm openrouter`. `--openai_model` nhận được mọi model id của OpenRouter, ví dụ `openai/gpt-4.1-mini`.
+- **`pipeline/test_pipeline.py` và `test_pipeline_fill.py`:** thêm `--no_llm openrouter`. `VERSION = "v8.45"`.
+- **Sửa lỗi của v8.44:** phần nhận diện lỗi 402 in-flight giờ đọc toàn bộ nội dung lỗi và khớp cả "in_flight" lẫn "in-flight", ở cả `voice/tts_v2.py` và client chat.
+- **`scripts/runpod_fill_run.sh`:**
+  - Mặc định `NO_LLM=openrouter`, `TTS=openrouter`.
+  - Chỉ cần `read -s OPENROUTER_API_KEY; export OPENROUTER_API_KEY`. `OPENAI_API_KEY` chỉ cần khi `NO_LLM=openai` hoặc `TTS=openai`.
+  - `--min_llm_share 0.6` áp dụng cho cả openrouter.
+  - Kho câu NO cũ do gpt-4o-mini viết qua OpenAI vẫn được dùng lại (cùng model). `OVERWRITE=1` để viết lại.
+- **Đã kiểm tra trên máy (Brazil–Norway):**
+  - `--check --openrouter` trả về OK.
+  - `no_flow_v2 --llm openrouter --fill_llm`, chỉ phút 10:00–13:00 hiệp 1: LLM viết 13/18 câu (72%). 5 câu bị bộ kiểm tra sẵn có loại (tên lạ, từ chỉ diễn biến trận) và thay bằng câu mẫu. Kiểm tra lộ kết quả: 0 câu.
+  - `test_pipeline_fill --no_llm openrouter --fill_llm --tts openrouter`, phút 10–11, **chạy khi không có `OPENAI_API_KEY`**: chạy hết đến DONE. Kho câu ghi `llm openrouter / openai/gpt-4o-mini`; 13 clip, 0 lỗi; khoảng lặng dài nhất 5,1 s.
+
 ## v8.44 (2026-12-15)
 **Giọng đọc qua OpenRouter: `google/gemini-3.8-flash-tts`.** Lý do: thẻ không nạp được tiền vào OpenAI, nên TTS chuyển sang OpenRouter. Phần viết lời (luồng NO, `gpt-4o-mini`) **không đổi**, vẫn dùng `OPENAI_API_KEY`.
 

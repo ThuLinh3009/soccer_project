@@ -174,10 +174,11 @@ class OpenAITTS:
                 m = re.search(r"rate=(\d+)", ctype)  # (v8.44) OpenRouter: 'audio/pcm;rate=24000;channels=1'
                 return pcm, int(m.group(1)) if m else RATE
             except urllib.error.HTTPError as e:
-                detail = e.read().decode("utf-8", "replace")[:300]
+                body_err = e.read().decode("utf-8", "replace")
+                detail = body_err[:300]
                 # (v8.44) OpenRouter 402 "in_flight_budget_exhausted": the credit left cannot cover all the requests
                 # running at the same time (the clips are made in parallel), not an empty account: wait and ask again
-                if e.code == 402 and "in_flight" in detail and busy < 60:
+                if e.code == 402 and re.search(r"in[_-]flight", body_err) and busy < 60:
                     busy += 1
                     time.sleep(2 + random.random() * 3)
                     continue

@@ -13,7 +13,8 @@ live check finds nothing wrong in it, and the no flow speaks only where SoccerNa
             REPLACE  not said: a name not in the match, another stadium / competition / team, records and history,
                      a score, a lead, a goal or a celebration (the score is not known live)
             SHORT    a piece of fewer than 3 words: not said
-    no    commentary/no_flow_v2.py --no_events --live --continuous (gpt-4o-mini, pre-kickoff data only): a pool of
+    no    commentary/no_flow_v2.py --no_events --live --continuous (gpt-4o-mini, through OpenAI or (v8.45)
+          OpenRouter, pre-kickoff data only): a pool of
           lines; voice/live_scheduler_fill.py says them in every silence: where SoccerNarrate said nothing and where
           its sentence was REPLACE or SHORT
     voice voice/tts_v2.py --engine openai (gpt-4o-mini-tts, voice ash) or (v8.44) --tts openrouter
@@ -32,6 +33,7 @@ Output (<out>)
 usage
   python -m pipeline.test_pipeline_fill --metadata "<metadata>/<match>" --yes_vtt_dir "<folder with 1_720p.vtt>" \
       --video_dir "<folder with 1_720p.mp4>" --out "<out>/<match>" --no_llm openai --fill_llm --tts openai
+  everything through OpenRouter (v8.45, one key OPENROUTER_API_KEY): --no_llm openrouter --fill_llm --tts openrouter
   voice through OpenRouter (v8.44): --tts openrouter [--tts_model google/gemini-3.8-flash-tts --voice_yes Puck]
   no cost (no LLM, tones instead of voices: test of the chain): --no_llm template --tts fake
   one part only (cheaper voice): --halves 1 --tts_start 10:00 --tts_end 15:00
@@ -52,7 +54,7 @@ from yes_flow import event_lines as EL
 from yes_flow import roster as R
 from yes_flow.vtt import read_vtt
 
-VERSION = "v8.44"
+VERSION = "v8.45"
 
 
 def log(msg):
@@ -487,8 +489,9 @@ def parser():
     p.add_argument("--follow", type=int, default=3)
     p.add_argument("--dedup", type=float, default=10.0)
     p.add_argument("--min_words", type=int, default=3, help="a background piece shorter than this is not said")
-    p.add_argument("--no_llm", choices=["template", "openai", "gemini"], default="template",
-                   help="who writes the no-flow lines (openai = gpt-4o-mini, needs OPENAI_API_KEY, paid)")
+    p.add_argument("--no_llm", choices=["template", "openai", "openrouter", "gemini"], default="template",
+                   help="who writes the no-flow lines (openai = gpt-4o-mini, needs OPENAI_API_KEY, paid; (v8.45) "
+                        "openrouter = the same model through OpenRouter, needs OPENROUTER_API_KEY)")
     p.add_argument("--openai_model", default="gpt-4o-mini")
     p.add_argument("--fill_llm", action="store_true", help="the LLM also writes the FILL lines (most of the lines)")
     p.add_argument("--fill_reuse", type=float, default=600)

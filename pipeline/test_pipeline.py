@@ -227,7 +227,7 @@ def run_no(a, half_lens, out_no):
     cmd = [a.python, "-m", "commentary.no_flow_v2", "--metadata", a.metadata,
            "--half_lengths", ",".join(str(int(x)) for x in half_lens), "--no_events", "--live", "--continuous",
            "--llm", a.no_llm, "--out_dir", out_no]
-    if a.no_llm == "openai":
+    if a.no_llm in ("openai", "openrouter"):  # (v8.45) openrouter: openai/gpt-4o-mini, OPENROUTER_API_KEY
         cmd += ["--openai_model", a.openai_model]
     if a.fill_llm:
         cmd += ["--fill_llm"]
@@ -363,8 +363,9 @@ def parser():
     p.add_argument("--context", type=int, default=2, help="event line: cues before the event cue")
     p.add_argument("--follow", type=int, default=3, help="event line: cues after it, until a sentence ends")
     p.add_argument("--dedup", type=float, default=10.0, help="same event type within this many s = not new")
-    p.add_argument("--no_llm", choices=["template", "openai", "gemini"], default="template",
-                   help="who writes the no-flow lines (openai = gpt-4o-mini, needs OPENAI_API_KEY, paid)")
+    p.add_argument("--no_llm", choices=["template", "openai", "openrouter", "gemini"], default="template",
+                   help="who writes the no-flow lines (openai = gpt-4o-mini, needs OPENAI_API_KEY, paid; (v8.45) "
+                        "openrouter = the same model through OpenRouter, needs OPENROUTER_API_KEY)")
     p.add_argument("--openai_model", default="gpt-4o-mini")
     p.add_argument("--fill_llm", action="store_true", help="the LLM also writes the FILL lines (many calls)")
     p.add_argument("--fill_reuse", type=float, default=600,
