@@ -3,6 +3,35 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.41 (2026-12-15)
+**Bản test "fill": một giọng ash, câu NO đọc theo phong cách YES, không câu nào trễ quá 20 s, không im lặng quá 20 s.**
+
+- **Vấn đề của bản v8.40 (đọc tất cả bằng ash, chạy cả trận trên RunPod):**
+  - câu NO vẫn đọc theo phong cách "dẫn chương trình", nên ash chỉ đọc 1,99 từ/s;
+  - câu dồn về sau: trung vị trễ 6–9 s, câu trễ nhất 42 s, 694 câu trễ hơn 5 s;
+  - bản hai giọng v8.39 cũng còn khoảng lặng 26,7 s (hiệp 2, phút 39:04): sau một tình huống nóng, lịch chỉ cho câu NO dài tối đa 6–8 s, nên các câu dài hơn bị bỏ qua và kênh để trống.
+- **Sửa:**
+  - `pipeline/test_pipeline_fill.py`:
+    - `--no_style yes` (mặc định): câu NO đọc theo phong cách câu YES (sôi nổi, nhanh); `presenter` thì như cũ;
+    - `--voice_no ash` (mặc định mới).
+  - `voice/live_scheduler_fill.py`:
+    - kênh im `--max_quiet 8` s thì câu NO dài bao nhiêu cũng được nói;
+    - nếu chưa có câu nào đến giờ thì lấy sớm câu FILL kế tiếp trong `--pull 60` s tới. Không lấy câu bắt buộc, và không lấy câu nói về đồng hồ ("minutes", "stoppage", "half-time"…);
+    - tốc độ lịch `--wps_yes` / `--wps_no` 2,45 (trước 2,6), đúng tốc độ đo được của ash.
+  - `voice/tts_v2.py`: `--max_late` / `--max_late_fill` (mặc định 0 = tắt, các pipeline cũ không đổi). Câu sẽ phải bắt đầu trễ hơn giới hạn thì bỏ, không đọc, và được ghi vào `skipped_late` của `audio_timeline.json`. Pipeline fill dùng 20 s cho câu sự kiện và 6 s cho câu NO / câu nền YES, nên câu sự kiện luôn kịp.
+  - **Kiểm tra trên âm thanh thật:**
+    - sau khi có clip, pipeline đặt câu (chỉ âm thanh, chưa ghép video) rồi đo khoảng lặng;
+    - khoảng lặng dài hơn `--max_gap 15` s được chèn thêm câu NO, mỗi câu sau `--gap_wait 2` s im lặng: câu FILL chưa nói, nếu hết thì câu đã nói cách đó hơn `--fill_reuse` s;
+    - lặp tối đa `--gap_passes 3` lần, sau đó mới ghép video.
+  - `summary.md` có thêm bảng "Âm thanh thật": im lặng dài nhất, câu trễ nhất, câu bỏ vì quá trễ, câu chèn vào khoảng lặng. Trong `commentary_timeline.txt`, câu lấy sớm ghi `[early]`, câu chèn ghi `[gap fill]`.
+  - `scripts/runpod_fill_run.sh`: `VOICE_NO` mặc định `ash`; thêm biến `NO_STYLE`, `MAX_LATE`, `MAX_GAP`.
+- **Đã thử trên máy:**
+  - cả trận Brazil–Norway, kho câu NO gpt-4o-mini của v8.39, giọng giả đọc chậm 2,1 từ/s (trường hợp xấu);
+  - câu trễ nhất 6,0 s (hiệp 1) / 6,9 s (hiệp 2);
+  - im lặng dài nhất 9,2 s / 12,2 s; 4 / 11 câu bỏ vì quá trễ;
+  - hiệp 2 có 3 câu chèn vào khoảng lặng 34 s ở phút 8:14 (chỗ đó kho câu đã dùng hết).
+- Các notebook đổi tên sang `_v8.41`.
+
 ## v8.40 (2026-12-15)
 **`scripts/runpod_fill_run.sh`: chọn giọng OpenAI qua biến môi trường; có thể đọc cả trận bằng một giọng.**
 

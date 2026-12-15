@@ -392,7 +392,7 @@ def main(args):
     if base < 1.0:
         raise SystemExit("--openai_speed must be >= 1 (only speeding up is supported)")
     fit_cap = min(args.max_speed, args.max_total_speed / base) if base > 1.001 else args.max_speed
-    placed, rates = [], {}
+    placed, rates, skipped = [], {}, []
     for half in args.halves:
         half_len = half_lens[half - 1]
         track = np.zeros(int(half_len * RATE) + RATE, dtype=np.float32)
@@ -409,6 +409,15 @@ def main(args):
             follows = nxt is not None and c["flow"] == "no" and c["second"] - prev_end <= args.join
             start = nxt if follows else max(math.ceil(c["second"]), nxt or 0)
             if start >= half_len:
+                continue
+            # (v8.41) --max_late / --max_late_fill: a line that could only start this many s after its time is not
+            # said (no line comes more than 20 s late); the no lines and the yes background (kind no / bg of
+            # pipeline/test_pipeline_fill.py) have the tighter limit, so that the event lines stay in time
+            fill = c.get("kind") in ("no", "bg") and not c.get("mandatory")
+            cap = args.max_late_fill if fill and args.max_late_fill else args.max_late
+            if cap and start - c["second"] > cap:
+                skipped.append({"half": half, "planned": c["gameTime"], "late": round(start - c["second"], 1),
+                                "flow": c["flow"], "kind": c.get("kind", ""), "text": c["text"]})
                 continue
             fit = 1.0
             if fit_cap > 1 and c.get("slot"):  # time left before the next planned line
@@ -458,9 +467,11 @@ def main(args):
         mine = [p for p in placed if p["half"] == half]
         late = [p for p in mine if p["shift"] > 5]
         fast = [p for p in mine if p["speed"] > base + 0.001]
+        gone = [x for x in skipped if x["half"] == half]
         print(f"half {half}: {len(mine)} clips -> {wav}" + (f" | base speed x{base}" if base > 1.001 else "")
               + (f" | {len(fast)} sped up more to fit" if fast else "")
-              + (f" | {len(late)} moved > 5 s later" if late else ""))
+              + (f" | {len(late)} moved > 5 s later" if late else "")
+              + (f" | {len(gone)} not said: too late" if gone else ""))
         for p in mine:
             note = (f", x{p['speed']}" if p["speed"] > 1 else "") + (f", planned {p['planned'][4:]}"
                                                                       if p["planned"] != p["gameTime"] else "")
@@ -491,7 +502,7 @@ def main(args):
     with open(os.path.join(out_dir, "audio_timeline.json"), "w", encoding="utf-8") as f:
         json.dump({"game": data["game"], "tts_models": pool.models,
                    "words_per_second": {v: round(float(np.median(r)), 2) for v, r in rates.items()},
-                   "clips": placed}, f, indent=2, ensure_ascii=False)
+                   "clips": placed, "skipped_late": skipped}, f, indent=2, ensure_ascii=False)
     print(f"{len(done)} clips ({cached} from cache), {failed} failed -> {out_dir}")
     if rates:
         print(f"measured speech rate, words per second (the schedule used {data.get('wps', 2.6)}): "
@@ -552,6 +563,10 @@ if __name__ == "__main__":
                         "its pauses, at most this many seconds more per pause (0 = off)")
     p.add_argument("--join", type=float, default=5.0,
                    help="a no line planned less than this many seconds after the previous clip ends follows it")
+    p.add_argument("--max_late", type=float, default=0,
+                   help="(v8.41) a line that would start more than this many s after its time is not said (0 = off)")
+    p.add_argument("--max_late_fill", type=float, default=0,
+                   help="(v8.41) ... for the lines of kind no / bg of the timeline (not mandatory): a tighter limit")
     p.add_argument("--pause", type=float, default=0.2,
                    help="silence after a clip; the next line starts at the next whole second after it")
     p.add_argument("--original_volume", type=float, default=0.25, help="volume of the video's own sound (0 = off)")

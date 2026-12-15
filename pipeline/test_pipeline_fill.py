@@ -50,7 +50,7 @@ from yes_flow import event_lines as EL
 from yes_flow import roster as R
 from yes_flow.vtt import read_vtt
 
-VERSION = "v8.40"
+VERSION = "v8.41"
 
 
 def log(msg):
@@ -91,10 +91,21 @@ def tag(c):
 
 # ------------------------------------------------------------------ voice
 
+def set_style(a):
+    """OpenAI speaking instructions of the run: epic; (v8.41) --no_style yes: the no lines are said in the style of
+    the yes lines (one commentator, same energy: in the presenter style the voice ash said 2.0 words/s and the lines
+    piled up to 40 s late). -> the instructions of the no lines"""
+    from voice import tts_v2 as T
+    T.set_openai_style(Namespace(openai_style="epic"))
+    if a.no_style == "yes":
+        T.OPENAI_STYLE["no"] = T.OPENAI_STYLE["yes"]
+    return T.OPENAI_STYLE["no"]
+
+
 def voice_lines(timeline_path, a):
     """The lines voice/tts_v2.py will speak (same filter), with the cache file of each."""
     from voice import tts_v2 as T
-    T.set_openai_style(Namespace(openai_style="epic"))
+    set_style(a)
     data = json.load(open(timeline_path, encoding="utf-8"))
     clip_dir = os.path.join(a.out, "video", "clips")
     os.makedirs(clip_dir, exist_ok=True)
@@ -116,19 +127,19 @@ def voice_lines(timeline_path, a):
 def make_clips(items, a):
     """Every clip not in the cache yet: OpenAI gpt-4o-mini-tts in --tts_workers threads (voice/tts_v2.py would make
     them one by one: a whole match is ~2000 clips), or a tone of the length of the line (--tts fake: no key, no
-    cost). voice/tts_v2.py then finds them all in its cache."""
+    cost; --fake_wps: its speech rate). voice/tts_v2.py then finds them all in its cache."""
     import numpy as np
     from api.gemini_client import save_wav
     from voice import tts_v2 as T
-    todo = [x for x in items if not os.path.exists(x["path"])]
+    todo = list({x["path"]: x for x in items if not os.path.exists(x["path"])}.values())
     chars = sum(len(x["say"]) for x in todo)
     log(f"voice: {len(items)} lines, {len(todo)} clips to make ({chars} characters), {len(items) - len(todo)} cached")
     if not todo:
         return 0
     if a.tts == "fake":
         for x in todo:
-            n = int(T.RATE * max(0.6, len(x["say"].split()) / 2.6))
-            f = 330.0 if x["voice"] == a.voice_yes else 220.0
+            n = int(T.RATE * max(0.6, len(x["say"].split()) / a.fake_wps))
+            f = 330.0 if x["c"]["flow"] == "yes" else 220.0
             tone = 0.25 * np.sin(2 * np.pi * f * np.arange(n) / T.RATE) * np.hanning(n) ** 0.1
             save_wav(x["path"], (tone * 32767).astype(np.int16).tobytes(), T.RATE)
         return 0
@@ -159,20 +170,23 @@ def make_clips(items, a):
     return failed
 
 
-def run_voice(a, timeline_path, video_name):
+def tts_pass(a, timeline_path, video_name, video):
+    """clips + voice/tts_v2.py (the real length of every clip places the lines) -> audio_timeline.json; with video:
+    also the videos of the halves"""
     items = voice_lines(timeline_path, a)
     make_clips(items, a)
     out_dir = os.path.join(a.out, "video")
     cmd = [a.python, "-m", "voice.tts_v2", "--timeline", timeline_path, "--engine", "openai", "--openai_model",
            a.tts_model, "--openai_voice_yes", a.voice_yes, "--openai_voice_no", a.voice_no, "--out_dir", out_dir,
+           "--openai_style_no", set_style(a), "--max_late", str(a.max_late), "--max_late_fill", str(a.max_late_fill),
            "--original_volume", str(a.original_volume), "--halves", *map(str, a.halves)]
-    if a.video_dir and video_name:
+    if video and a.video_dir and video_name:
         cmd += ["--video_dir", a.video_dir, "--video_name", video_name]
     if a.tts_start:
         cmd += ["--start", a.tts_start]
     if a.tts_end:
         cmd += ["--end", a.tts_end]
-    log("voice: " + " ".join(cmd[2:]))
+    log("voice: " + " ".join(cmd[2:4]) + " ... " + ("(with video)" if video else "(audio only: check of the silences)"))
     r = subprocess.run(cmd, cwd=TP.REPO, capture_output=True, text=True, encoding="utf-8", errors="replace")
     keep = [ln for ln in r.stdout.splitlines() if not ln.startswith("  ")]  # one line per clip: too long
     log("\n".join("  " + ln for ln in keep[-15:]))
@@ -181,6 +195,114 @@ def run_voice(a, timeline_path, video_name):
     if r.returncode:
         log(r.stderr[-3000:])
         raise SystemExit("voice failed (see above, and video/tts.log)")
+    return json.load(open(os.path.join(out_dir, "audio_timeline.json"), encoding="utf-8"))
+
+
+def audio_check(audio, a, said_lens):
+    """(v8.41) per half, on the real audio: silences (start, end) longer than --max_gap, longest silence, latest line,
+    lines not said because too late"""
+    from voice import tts_v2 as T
+    t0, t1 = T.clock(a.tts_start), T.clock(a.tts_end)
+    out = {}
+    for half in a.halves:
+        clips = sorted((c for c in audio["clips"] if c["half"] == half), key=lambda c: c["start"])
+        lo = t0 or 0.0
+        hi = min(t1, said_lens[half - 1]) if t1 is not None else said_lens[half - 1]
+        gaps, cur = [], lo
+        for c in clips:
+            if c["start"] > cur:
+                gaps.append((cur, c["start"]))
+            cur = max(cur, c["end"])
+        if hi > cur:
+            gaps.append((cur, hi))
+        late = [c["shift"] for c in clips]
+        out[half] = {"long_gaps": [(round(g0, 1), round(g1, 1)) for g0, g1 in gaps if g1 - g0 > a.max_gap],
+                     "longest_silence": round(max([g1 - g0 for g0, g1 in gaps] + [0.0]), 1),
+                     "latest": round(max(late + [0.0]), 1),
+                     "late_over_5s": sum(1 for s in late if s > 5),
+                     "not_said_late": sum(1 for x in audio.get("skipped_late", []) if x["half"] == half),
+                     "clips": len(clips)}
+    return out
+
+
+def fill_gaps(comments, check, pool, a):
+    """(v8.41) a silence of the real audio longer than --max_gap gets more no lines: after --gap_wait s of silence
+    (live: the channel is quiet) the next FILL line of the pool that was not said (else one said more than
+    --fill_reuse s before), as long as it ends before the next line. -> lines added"""
+    said = {}
+    for c in comments:
+        if c["flow"] == "no":
+            said.setdefault(c["full_text"], []).append(c["half"] * 10000 + c["second"])
+    cands = [l for l in pool if not l.get("mandatory") and (l.get("code") or "") == "FILL"
+             and not LSF.CLOCK.search(l["text"])]
+    added = []
+    for half, ch in check.items():
+        for g0, g1 in ch["long_gaps"]:
+            s = g0 + a.gap_wait
+            while g1 - s > a.gap_wait + 1.0:
+                now = half * 10000 + s
+                best = None
+                for l in cands:
+                    est = len(l["text"].split()) / a.wps_no
+                    if est > min(a.max_len, g1 - s - 0.5):
+                        continue
+                    prev = said.get(l["text"], [])
+                    if prev and min(abs(now - p) for p in prev) < a.fill_reuse:
+                        continue
+                    if l["half"] * 10000 + l["second"] > now + a.pull:  # not far ahead of its plan
+                        continue
+                    key = (bool(prev), abs(l["half"] * 10000 + l["second"] - now))  # never said first, then nearest
+                    if best is None or key < best[0]:
+                        best = (key, l, est)
+                if best is None:
+                    break
+                _, l, est = best
+                c = {"half": half, "second": round(s, 2), "gameTime": LSF.fmt(half, s), "flow": "no", "kind": "no",
+                     "text": l["text"], "full_text": l["text"], "cut": False, "priority": 9, "code": "FILL",
+                     "mandatory": False, "pulled": False, "gap_fill": True, "est_seconds": round(est, 2),
+                     "wait": 0.0, "types": [], "topic": ""}
+                added.append(c)
+                said.setdefault(l["text"], []).append(now)
+                s += est + 0.7
+    comments += added
+    comments.sort(key=lambda c: (c["half"], c["second"]))
+    return added
+
+
+def write_timeline(tl_dir, game, said_lens, comments, a):
+    timeline = os.path.join(tl_dir, "commentary_timeline.json")
+    with open(timeline, "w", encoding="utf-8") as f:
+        json.dump({"game": game, "pipeline": f"test_pipeline_fill {VERSION}", "live": True,
+                   "half_lengths": [int(math.ceil(x)) for x in said_lens], "wps": a.wps_no, "gap": 0.3,
+                   "comments": comments}, f, indent=1, ensure_ascii=False)
+    with open(os.path.join(tl_dir, "commentary_timeline.txt"), "w", encoding="utf-8") as f:
+        for c in comments:
+            note = ("  [cut]" if c["cut"] else "") + ("  [early]" if c.get("pulled") else "") + \
+                   ("  [gap fill]" if c.get("gap_fill") else "")
+            f.write(f"{c['gameTime']}  [{tag(c):<8}] {c['text']}{note}\n")
+    return timeline
+
+
+def run_voice(a, timeline_path, video_name, comments, pool, game, said_lens):
+    """(v8.41) audio first; silences of the real audio longer than --max_gap get more no lines (--gap_passes times);
+    then the videos. -> the check of the real audio per half"""
+    for p in range(a.gap_passes):
+        audio = tts_pass(a, timeline_path, video_name, video=False)
+        check = audio_check(audio, a, said_lens)
+        gaps = sum(len(ch["long_gaps"]) for ch in check.values())
+        log(f"  real audio, pass {p + 1}: " + " | ".join(
+            f"half {h}: longest silence {ch['longest_silence']} s, {len(ch['long_gaps'])} over {a.max_gap:g} s, "
+            f"latest line {ch['latest']} s, {ch['not_said_late']} not said (too late)" for h, ch in check.items()))
+        if not gaps:
+            break
+        added = fill_gaps(comments, check, pool, a)
+        log(f"  {len(added)} no lines added in the silences over {a.max_gap:g} s")
+        if not added:
+            break
+        timeline_path = write_timeline(os.path.dirname(timeline_path), game, said_lens, comments, a)
+    audio = tts_pass(a, timeline_path, video_name, video=True)
+    check = audio_check(audio, a, said_lens)
+    out_dir = os.path.join(a.out, "video")
     halves = [os.path.join(out_dir, f"{h}_commentary.mp4") for h in a.halves]
     if len(halves) == 2 and all(os.path.exists(p) for p in halves) and not (a.tts_start or a.tts_end):
         lst = os.path.join(out_dir, "halves.txt")
@@ -190,6 +312,7 @@ def run_voice(a, timeline_path, video_name):
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy",
                         match], check=True)
         log(f"video of the match (half 1 + half 2) -> {match}")
+    return check
 
 
 # ------------------------------------------------------------------ main
@@ -217,6 +340,15 @@ def write_summary(path, game, report):
     L += ["", "Lý do REPLACE (số lần, một câu có thể có nhiều lý do):", ""]
     for h, d in report["halves"].items():
         L.append(f"- hiệp {h}: " + ", ".join(f"{k} {v}" for k, v in d["background"]["replace_reasons"].items()))
+    if any("audio" in d for d in report["halves"].values()):
+        L += ["", f"Âm thanh thật (sau TTS; giới hạn: trễ ≤ {report['max_late']:g} s, im lặng ≤ 20 s):", "",
+              "| Hiệp | Im lặng dài nhất | Câu trễ nhất | Câu trễ > 5 s | Câu bỏ vì quá trễ | Câu NO chèn vào khoảng lặng |",
+              "|---|---|---|---|---|---|"]
+        for h, d in report["halves"].items():
+            if "audio" in d:
+                x = d["audio"]
+                L.append(f"| {h} | {x['longest_silence']} s | {x['latest']} s | {x['late_over_5s']} | "
+                         f"{x['not_said_late']} | {x['gap_fill_lines']} |")
     L += ["", "Đọc kết quả: `timeline/commentary_timeline.txt` (ai nói gì, lúc nào), `background_live.csv` (từng câu "
           "nền của YES và lý do), `video/match_commentary.mp4` (video có giọng bình luận).", ""]
     with open(path, "w", encoding="utf-8") as f:
@@ -255,7 +387,7 @@ def main(a):
 
     checker = FC.LiveBackgroundCheck(pk, a.metadata, a.min_words)
     report = {"version": VERSION, "game": game, "yes": a.yes, "no_llm": a.no_llm, "fill_llm": a.fill_llm,
-              "halves": {}}
+              "voices": [a.voice_yes, a.voice_no], "no_style": a.no_style, "max_late": a.max_late, "halves": {}}
     comments, bg_rows, said_lens = [], [], list(half_lens)
     for half in a.halves:
         vtt, half_len = yes[half]
@@ -296,14 +428,7 @@ def main(a):
 
     tl_dir = os.path.join(a.out, "timeline")
     os.makedirs(tl_dir, exist_ok=True)
-    timeline = os.path.join(tl_dir, "commentary_timeline.json")
-    with open(timeline, "w", encoding="utf-8") as f:
-        json.dump({"game": game, "pipeline": f"test_pipeline_fill {VERSION}", "live": True,
-                   "half_lengths": [int(math.ceil(x)) for x in said_lens], "wps": a.wps_no, "gap": 0.3,
-                   "comments": comments}, f, indent=1, ensure_ascii=False)
-    with open(os.path.join(tl_dir, "commentary_timeline.txt"), "w", encoding="utf-8") as f:
-        for c in comments:
-            f.write(f"{c['gameTime']}  [{tag(c):<8}] {c['text']}{'  [cut]' if c['cut'] else ''}\n")
+    timeline = write_timeline(tl_dir, game, said_lens, comments, a)
     with open(os.path.join(a.out, "background_live.csv"), "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["half", "video", "decision", "words", "text", "said", "reasons"])
         w.writeheader()
@@ -313,7 +438,16 @@ def main(a):
     write_summary(os.path.join(a.out, "summary.md"), game, report)
     log(f"timeline -> {timeline} (+ .txt) | background_live.csv, report.json, summary.md -> {a.out}")
     if a.tts != "none":
-        run_voice(a, timeline, video_name)
+        check = run_voice(a, timeline, video_name, comments, pool, game, said_lens)
+        for h, ch in check.items():
+            ch["gap_fill_lines"] = sum(1 for c in comments if c["half"] == h and c.get("gap_fill"))
+            report["halves"][h]["audio"] = ch
+            log(f"half {h}, real audio: longest silence {ch['longest_silence']} s ({len(ch['long_gaps'])} over "
+                f"{a.max_gap:g} s), latest line {ch['latest']} s, {ch['late_over_5s']} lines > 5 s late, "
+                f"{ch['not_said_late']} not said (too late), {ch['gap_fill_lines']} lines added in silences")
+        with open(os.path.join(a.out, "report.json"), "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=1, ensure_ascii=False)
+        write_summary(os.path.join(a.out, "summary.md"), game, report)
     log("DONE")
 
 
@@ -348,11 +482,24 @@ def parser():
                    help="openai = gpt-4o-mini-tts (OPENAI_API_KEY, paid per character); fake = tones (test)")
     p.add_argument("--tts_model", default="gpt-4o-mini-tts")
     p.add_argument("--voice_yes", default="ash", help="OpenAI voice of SoccerNarrate's lines")
-    p.add_argument("--voice_no", default="onyx", help="OpenAI voice of the no flow")
+    p.add_argument("--voice_no", default="ash",
+                   help="OpenAI voice of the no flow (v8.41: ash, one voice for every line; onyx before)")
     p.add_argument("--tts_workers", type=int, default=8, help="clips made at the same time")
     p.add_argument("--tts_start", default=None, help="voice only from this time of the half (MM:SS)")
     p.add_argument("--tts_end", default=None, help="... to this time (MM:SS)")
     p.add_argument("--original_volume", type=float, default=0.25, help="the video's own sound under the voice")
+    p.add_argument("--no_style", choices=["yes", "presenter"], default="yes",
+                   help="(v8.41) speaking style of the no lines: yes = that of the yes lines (lively play-by-play), "
+                        "presenter = the presenter style of voice/tts_v2.py (slower)")
+    p.add_argument("--max_late", type=float, default=20.0,
+                   help="(v8.41) a line that would start more than this many s after its time is not said")
+    p.add_argument("--max_late_fill", type=float, default=6.0,
+                   help="(v8.41) ... for the no lines and the yes background (they make room for the events)")
+    p.add_argument("--max_gap", type=float, default=15.0,
+                   help="(v8.41) a silence of the real audio longer than this gets more no lines (limit 20 s)")
+    p.add_argument("--gap_wait", type=float, default=2.0, help="(v8.41) s of silence before such an added line")
+    p.add_argument("--gap_passes", type=int, default=3, help="(v8.41) times the silences are checked and filled")
+    p.add_argument("--fake_wps", type=float, default=2.6, help="--tts fake: speech rate of the tones (test)")
     return p
 
 

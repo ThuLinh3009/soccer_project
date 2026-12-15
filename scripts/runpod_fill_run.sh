@@ -20,8 +20,9 @@
 #   TTS=openai|fake|none     HALVES="1 2"   DURATION=0 (first N s of each half)
 #   TTS_START=10:00 TTS_END=15:00 (voice of one part only, with HALVES=1: a cheap first look)
 #   SMALL=1                  also a lighter copy of the match video (H.264 CRF 28: ~3x smaller to download)
-#   VOICE_YES=ash VOICE_NO=onyx  OpenAI voices (v8.40); one voice for every line: VOICE_NO=ash (only the no-flow
-#                            lines are spoken again: the clips of the yes lines are in the cache)
+#   VOICE_YES=ash VOICE_NO=ash  OpenAI voices (v8.40; v8.41: one voice, ash, for every line; two: VOICE_NO=onyx)
+#   NO_STYLE=yes|presenter   (v8.41) the no lines said in the style of the yes lines (default) or as a presenter
+#   MAX_LATE=20 MAX_GAP=15   (v8.41) no line more than 20 s late; silences of the real audio over 15 s get more lines
 #   OVERWRITE=1              write the no-flow pool again (e.g. after a change of NO_LLM)
 # Cost (OpenAI, whole match, estimate): gpt-4o-mini ~1500 lines < 0.5 USD; gpt-4o-mini-tts ~100 min of speech
 # ~1.5-2 USD. The voice clips are kept: running again costs nothing for the lines already spoken.
@@ -41,7 +42,10 @@ NO_LLM=${NO_LLM:-openai}
 FILL_LLM=${FILL_LLM:-1}
 TTS=${TTS:-openai}
 VOICE_YES=${VOICE_YES:-ash}
-VOICE_NO=${VOICE_NO:-onyx}
+VOICE_NO=${VOICE_NO:-ash}
+NO_STYLE=${NO_STYLE:-yes}
+MAX_LATE=${MAX_LATE:-20}
+MAX_GAP=${MAX_GAP:-15}
 HALVES=${HALVES:-"1 2"}
 DURATION=${DURATION:-0}
 VENV=${NO_VENV:-$DATA/envs/no-tts}
@@ -56,7 +60,7 @@ done
 if [ "$NO_LLM" = openai ] || [ "$TTS" = openai ]; then
   [ -n "${OPENAI_API_KEY:-}" ] || { echo "STOP: no OPENAI_API_KEY: read -s OPENAI_API_KEY; export OPENAI_API_KEY"; exit 1; }
 fi
-echo "video $VIDEO_DIR | metadata $META | out $OUT | no flow $NO_LLM (fill $FILL_LLM) | voice $TTS ($VOICE_YES / $VOICE_NO)"
+echo "video $VIDEO_DIR | metadata $META | out $OUT | no flow $NO_LLM (fill $FILL_LLM) | voice $TTS ($VOICE_YES / $VOICE_NO, no style $NO_STYLE)"
 
 echo "== 2. yes flow (SoccerNarrate .vtt)"
 need=0
@@ -82,7 +86,7 @@ fi
 echo "== 4. pipeline"
 ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR" --video_dir "$VIDEO_DIR" --out "$OUT" --no_llm "$NO_LLM"
       --tts "$TTS" --python "$PY" --halves $HALVES --duration "$DURATION" --voice_yes "$VOICE_YES"
-      --voice_no "$VOICE_NO")
+      --voice_no "$VOICE_NO" --no_style "$NO_STYLE" --max_late "$MAX_LATE" --max_gap "$MAX_GAP")
 [ "$FILL_LLM" = 1 ] && [ "$NO_LLM" != template ] && ARGS+=(--fill_llm)
 [ "$NO_LLM" = openai ] && ARGS+=(--no_extra "--min_llm_share 0.6")
 [ -n "${TTS_START:-}" ] && ARGS+=(--tts_start "$TTS_START")

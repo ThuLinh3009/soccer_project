@@ -22,10 +22,15 @@ picture, the no line must not hold the channel long), else --max_len s.
 Metrics per half: speech share per kind, longest silence, kept background said / dropped, and for the REPLACE
 sentences the share of their seconds that got speech (and how much of it was the no flow).
 """
+import re
 import statistics
 from collections import defaultdict
 
 from voice.live_scheduler import CALLS, EXPIRE, cut_point, fmt, word_times
+
+# (v8.41) a FILL line that speaks of the clock is never said before its time (pulled forward to end a silence)
+CLOCK = re.compile(r"\b(minutes?|stoppage|added time|half[- ]time|first half|second half|kick[- ]?off|whistle|"
+                   r"break|interval|restart|start of|end of|so far|still)\b", re.I)
 
 
 def sentence_end(item, t):
@@ -68,6 +73,7 @@ def simulate(events, background, pool, half, half_len, a):
     pending, segs, dropped, dropped_no = [], [], [], 0
     speaking, k_it, k_no = None, 0, 0
     last_yes_end, last_p1, last_hot, last_bg = -1e9, -1e9, -1e9, -1e9
+    last_end = 0.0  # (v8.41) end of the last speech of any kind
     t, end_t = 0.0, half_len + 60
     while t < end_t:
         while k_it < len(items) and items[k_it]["ready"] <= t:
@@ -102,6 +108,7 @@ def simulate(events, background, pool, half, half_len, a):
             segs.append(dict(speaking))
             if speaking["kind"] != "no":
                 last_yes_end = speaking["end"]
+            last_end = speaking["end"]
             speaking = None
         if speaking is None:
             if pending:
@@ -113,6 +120,11 @@ def simulate(events, background, pool, half, half_len, a):
                     k_no += 1
                 limit = a.max_len_hot if t - last_hot < 20 else a.max_len_bg if t - last_bg < a.bg_recent \
                     else a.max_len
+                # (v8.41) the channel has been quiet --max_quiet s: any length (the limits above left silences of
+                # 26 s when only long lines were due)
+                quiet = a.max_quiet and t - last_end >= a.max_quiet
+                if quiet:
+                    limit = float("inf")
                 choice = None
                 for ln in no_lines[k_no:]:
                     if ln["eligible"] > t:
@@ -125,6 +137,18 @@ def simulate(events, background, pool, half, half_len, a):
                         continue
                     if ln["mandatory"] or ln["dur"] <= limit:
                         choice = ln
+                        break
+                if choice is None and quiet:
+                    # (v8.41) nothing due yet: the next FILL line planned in the next --pull s is said now (lines
+                    # from pre-kickoff data, the time they were planned for is no fact of the match; not a line that
+                    # speaks of the clock, not a mandatory one: welcome, half-time...)
+                    for ln in no_lines[k_no:]:
+                        if ln["eligible"] > t + a.pull:
+                            break
+                        if ln.get("done") or ln["mandatory"] or CLOCK.search(ln["text"]):
+                            continue
+                        choice = ln
+                        choice["pulled"] = True
                         break
                 if choice:
                     choice["done"] = True
@@ -167,6 +191,7 @@ def metrics(segs, dropped, dropped_no, items, no_lines, half_len):
     no_segs = [s for s in segs if s["kind"] == "no"]
     m["no_cut"] = sum(1 for s in no_segs if s.get("cut"))
     m["no_dropped_stale"] = dropped_no
+    m["no_pulled"] = sum(1 for s in no_segs if s.get("pulled"))
     m["mandatory_total"] = sum(1 for l in no_lines if l["mandatory"])
     m["mandatory_said"] = sum(1 for s in no_segs if s["mandatory"])
     busy = sorted((s["start"], min(s["end"], half_len)) for s in segs if s["start"] < half_len)
@@ -205,16 +230,18 @@ def timeline(segs, half):
                     "text": " ".join(s["words_list"][:s["said_words"]]) if s["kind"] == "no" else s["text"],
                     "full_text": s["text"], "cut": bool(s.get("cut")), "priority": s["priority"],
                     "code": s.get("code", "") if s["kind"] == "no" else ("BG" if s["kind"] == "bg" else ""),
-                    "mandatory": s.get("mandatory", False), "est_seconds": round(s["end"] - s["start"], 2),
+                    "mandatory": s.get("mandatory", False), "pulled": bool(s.get("pulled")),
+                    "est_seconds": round(s["end"] - s["start"], 2),
                     "wait": round(s["start"] - s["ready"], 2)})
     return out
 
 
 def add_args(p):
     """settings of this scheduler (pipeline/test_pipeline_fill.py adds them to its parser)"""
-    p.add_argument("--wps_yes", type=float, default=2.6,
+    p.add_argument("--wps_yes", type=float, default=2.45,
                    help="words per second of the yes voice (OpenAI ash measured 2.3-2.6; live_scheduler.py used 3.0)")
-    p.add_argument("--wps_no", type=float, default=2.6)
+    p.add_argument("--wps_no", type=float, default=2.45,
+                   help="(v8.41: 2.45, was 2.6) ash in the play-by-play style measured 2.45 words/s on the match")
     p.add_argument("--tts_latency", type=float, default=0.5)
     p.add_argument("--fade", type=float, default=0.1)
     p.add_argument("--p1_quiet", type=float, default=8.0, help="s of no-flow silence after a goal / penalty / red")
@@ -229,4 +256,8 @@ def add_args(p):
     p.add_argument("--no_bg_cut", dest="bg_cuts_no", action="store_false",
                    help="a kept background sentence waits for the no line to end instead of cutting it")
     p.add_argument("--stale", type=float, default=90.0, help="a FILL line older than this many s is dropped")
+    p.add_argument("--max_quiet", type=float, default=8.0,
+                   help="(v8.41) after this many s without speech a no line of any length is said, or the next FILL "
+                        "line planned in the next --pull s (0 = off)")
+    p.add_argument("--pull", type=float, default=60.0, help="(v8.41) see --max_quiet")
     return p
