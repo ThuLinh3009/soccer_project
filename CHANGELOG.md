@@ -3,6 +3,34 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.46 (2026-12-15)
+**Trận test mới có nhãn: `england_epl/2015-2016/2015-09-26 - 19-30 Newcastle Utd 2 - 2 Chelsea`.** Trận này nằm trong 45 trận test SoccerNarrate để riêng (không có trong tập train), và chưa từng dùng để tinh chỉnh gì. Pipeline chạy giống Brazil–Norway (live, không nhìn trước), nhưng chấm điểm bằng **nhãn SoccerNet** `Labels-v2` (thời gian video, chính xác khoảng 1 s) thay cho timeline FIFA.
+
+- **`crawler/soccernet_adapter.py`:**
+  - Chế độ chạy một trận: `--game`, `--labels_dir`, `--out_dir` (ghi thẳng vào `video_test/metadata/<trận>`), `--video_dir` (ghi `half_lengths.txt`).
+  - Phong độ, đối đầu và bảng xếp hạng lấy từ football-data (`crawler/football_data.py`, cache `metadata/football-data`). **Chỉ tính các trận trước ngày thi đấu**: 5 trận gần nhất mỗi đội, 5 lần gặp gần nhất, bảng xếp hạng mùa đang đá. Trước đây ba file này để trống.
+  - Hai đội giữ tên SoccerNet ("Newcastle Utd"); các đội khác giữ tên football-data.
+  - Kết quả cho trận này: 10 dòng phong độ, 5 lần gặp (gần nhất 10/01/2015), bảng sau 6 vòng (Chelsea thứ 15 với 7 điểm, Newcastle thứ 19 với 2 điểm). Trọng tài Martin Atkinson; HLV McClaren và Mourinho; sơ đồ 4-4-2 và 4-2-3-1.
+- **`evaluation/compare_versions.py`:**
+  - Thêm `--labels_dir`: đáp án là `Labels-v2.json` của trận, độ lệch thời gian bằng 0.
+  - Mọi loại sự kiện của Labels-v2 đều được ghi đầy đủ, nên precision tính trên tất cả các loại, không còn trạng thái CHECK như với FIFA.
+- **`scripts/runpod_sn_match.sh` (mới):** chạy trận SoccerNet trên RunPod L40S:
+  - YES: SoccerNarrate chạy cả 2 hiệp, khoảng 80 phút GPU;
+  - NO: `openai/gpt-4o-mini` qua OpenRouter;
+  - giọng đọc: Gemini TTS qua OpenRouter;
+  - script **dừng nếu thấy file nhãn trên pod**: nhãn là đáp án, chỉ dùng để chấm trên PC.
+- **`scripts/fpt_yes_run.sh`, `runpod_fill_run.sh`:**
+  - Nhận video `.mkv` (video SoccerNet).
+  - Sửa lỗi: trước đây, khi không có `1_720p.mp4`, script tự chuyển sang thư mục video Brazil–Norway (`bra_nor`). Với trận dùng `.mkv`, pod sẽ lấy nhầm video Brazil. Giờ chỉ chuyển như vậy với đúng trận Brazil–Norway.
+- **`voice/tts_v2.py`:** "Utd" được đọc thành "United" ("Newcastle Utd" → "Newcastle United").
+- **Vì sao phải chạy lại YES:** file `.vtt` của lần chạy baseline 45 trận trên Modal chỉ phủ 16,6 phút hiệp 1 (hiệp 2 đủ 52:40).
+- **Đã kiểm tra trên máy (trận Newcastle–Chelsea):**
+  - Adapter tạo đủ file; mọi dữ liệu phong độ và bảng xếp hạng đều trước 26/09/2015.
+  - `test_pipeline_fill --no_llm template --tts fake --halves 2` (dùng file .vtt hiệp 2 của Modal) chạy đến DONE.
+  - `compare_versions --labels_dir`: dòng mô hình cho recall 21,9%, khớp với `check_yes --labels_dir` (28/128 = 22%).
+  - `no_flow_v2 --llm openrouter`, 4 phút hiệp 2: LLM viết 3/3 câu, kiểm tra lộ kết quả 0 câu.
+- **Hạn chế còn lại: kho fact trước trận mỏng.** Chỉ có 68 fact (đội hình, HLV, sân, phong độ, bảng xếp hạng, đối đầu). Trong lần chạy thử hiệp 2, 86/191 câu NO nghe được là câu lặp lại. Trận Brazil–Norway có thêm fact Wikipedia bản trước giờ bóng lăn (v8.42), nhưng crawler đó chỉ làm cho FIFA và đội tuyển quốc gia. Cần làm phiên bản riêng cho CLB nếu muốn chất lượng luồng NO tương đương.
+
 ## v8.45 (2026-12-15)
 **Phần viết lời luồng NO cũng qua OpenRouter: `openai/gpt-4o-mini`.** Vẫn là gpt-4o-mini như từ v5.9, chỉ đổi đường gọi. Cả viết (gpt-4o-mini) lẫn đọc (gemini-3.8-flash-tts, v8.44) giờ chỉ cần **một key `OPENROUTER_API_KEY`**, không cần `OPENAI_API_KEY`.
 

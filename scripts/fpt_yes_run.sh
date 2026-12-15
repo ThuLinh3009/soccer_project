@@ -8,7 +8,7 @@
 #   DURATION=600 bash scripts/fpt_yes_run.sh         # test: first 10 min of each half
 #   bash scripts/fpt_yes_run.sh                      # whole match (the 10 min already done are kept)
 #
-# Video first (from the PC, scp): $VIDEO_DIR/1_720p.mp4 and 2_720p.mp4
+# Video first (from the PC, scp): $VIDEO_DIR/1_720p.mp4 and 2_720p.mp4 ((v8.46) or .mkv: SoccerNet games)
 # Output: $OUT/{1,2}_720p.vtt (one cue per second), {1,2}_720p.txt (sentences + mm:ss), timing.json, run_*.log,
 #         and $OUT/../yes_output.tgz with all of them (to copy back with scp)
 # Run the same command again after any stop: what is installed is kept, a half done is skipped, a half stopped in
@@ -49,9 +49,10 @@ else
 fi
 
 echo "== 2. video $VIDEO_DIR"
+vid() { for e in mp4 mkv; do [ -f "$VIDEO_DIR/$1_720p.$e" ] && { echo "$VIDEO_DIR/$1_720p.$e"; return 0; }; done; return 1; }
 for h in $HALVES; do
-  [ -f "$VIDEO_DIR/${h}_720p.mp4" ] || { echo "STOP: no $VIDEO_DIR/${h}_720p.mp4: copy the videos first (scp, see the guide)"; exit 1; }
-  ls -la "$VIDEO_DIR/${h}_720p.mp4"
+  vid "$h" >/dev/null || { echo "STOP: no $VIDEO_DIR/${h}_720p.mp4 (or .mkv): copy the videos first (scp, see the guide)"; exit 1; }
+  ls -la "$(vid "$h")"
 done
 
 if [ "$FAKE" != 1 ]; then
@@ -104,7 +105,7 @@ if [ "$FAKE" != 1 ]; then
 
   echo "== 6. checks"
   first=$(echo $HALVES | cut -d' ' -f1)
-  "$PY" -m yes_flow.check_env --sn_repo "$SN_REPO" --video "$VIDEO_DIR/${first}_720p.mp4" 2>&1 | tee "$OUT/check_env.log" || true
+  "$PY" -m yes_flow.check_env --sn_repo "$SN_REPO" --video "$(vid "$first")" 2>&1 | tee "$OUT/check_env.log" || true
   grep -q "ALL OK" "$OUT/check_env.log" || { echo "STOP: a check failed: send the lines above"; exit 1; }
 fi
 

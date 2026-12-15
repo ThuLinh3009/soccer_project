@@ -12,7 +12,7 @@
 #   DATA=/workspace/data bash scripts/runpod_fill_run.sh
 #
 # Needs on the pod (copy with scp / runpodctl from the PC):
-#   $VIDEO_DIR/1_720p.mp4, 2_720p.mp4       the two halves (already there from the v8.37 run)
+#   $VIDEO_DIR/1_720p.mp4, 2_720p.mp4       the two halves (already there from the v8.37 run; (v8.46) .mkv too)
 #   $META/lineups.csv, match_info.csv ...   video_test/metadata/<match> of the PC (pre-kickoff files are read; the
 #                                           post-match ones only by the leak check of the no flow)
 # The yes flow: $YES_DIR/{1,2}_720p.vtt of the v8.37 L40S run are reused; if they are not there, scripts/
@@ -41,7 +41,9 @@ export DATA=${DATA:-/workspace/data}
 export UV_PYTHON_INSTALL_DIR=${UV_PYTHON_INSTALL_DIR:-$DATA/uv/python} UV_CACHE_DIR=${UV_CACHE_DIR:-$DATA/uv/cache}
 GAME=${GAME:-"2026-07-05 - Brazil 1 - 2 Norway"}
 VIDEO_DIR=${VIDEO_DIR:-$DATA/video/$GAME}
-[ -f "$VIDEO_DIR/1_720p.mp4" ] || { [ -f "$DATA/video/bra_nor/1_720p.mp4" ] && VIDEO_DIR=$DATA/video/bra_nor; }
+# old Brazil - Norway folder name; (v8.46) only for that game, and not when the game has .mkv videos
+if [ "$GAME" = "2026-07-05 - Brazil 1 - 2 Norway" ] && [ ! -f "$VIDEO_DIR/1_720p.mp4" ] && [ ! -f "$VIDEO_DIR/1_720p.mkv" ] \
+   && [ -f "$DATA/video/bra_nor/1_720p.mp4" ]; then VIDEO_DIR=$DATA/video/bra_nor; fi
 META=${META:-$DATA/metadata/$GAME}
 YES_DIR=${YES_DIR:-$DATA/output/yes_v8.37/$GAME}
 OUT=${OUT:-$DATA/output/fill_v8.38/$GAME}
@@ -61,8 +63,8 @@ SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
 mkdir -p "$OUT"
 
 echo "== 1. inputs"
-for h in $HALVES; do
-  [ -f "$VIDEO_DIR/${h}_720p.mp4" ] || { echo "STOP: no $VIDEO_DIR/${h}_720p.mp4 (VIDEO_DIR=...)"; exit 1; }
+for h in $HALVES; do  # (v8.46) .mp4 or .mkv (SoccerNet games)
+  [ -f "$VIDEO_DIR/${h}_720p.mp4" ] || [ -f "$VIDEO_DIR/${h}_720p.mkv" ] || { echo "STOP: no $VIDEO_DIR/${h}_720p.mp4 / .mkv (VIDEO_DIR=...)"; exit 1; }
 done
 [ -f "$META/lineups.csv" ] || { echo "STOP: no $META/lineups.csv: copy video_test/metadata/$GAME from the PC (META=...)"; exit 1; }
 if [ "$NO_LLM" = openai ] || [ "$TTS" = openai ]; then

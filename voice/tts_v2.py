@@ -89,6 +89,7 @@ def spoken_text(text):
     t = re.sub(r"(?<=[A-Za-z]) 0(?=[,.!?]|$)", " nil", t)  # 'Brazil 0, Norway 0.' -> 'Brazil nil, Norway nil.'
     t = re.sub(r"\b[A-ZÀ-Ý]{3,}\b", lambda m: m.group(0) if m.group(0) in ("VAR", "FIFA", "UEFA", "WSL")
                else m.group(0).capitalize(), t)
+    t = re.sub(r"\bUtd\b\.?", "United", t)  # (v8.46) SoccerNet's "Newcastle Utd" / "Manchester Utd"
     t = re.sub(r"\s*\(([^)]*)\)", r", \1,", t)
     t = re.sub(r",\s*([.!?;:])", r"\1", t)
     t = t.replace(";", ",").replace("!!", "!")

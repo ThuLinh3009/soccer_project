@@ -20,10 +20,16 @@ Voice / schedule
     measured words per second
 Background of SoccerNarrate: KEEP / REPLACE / SHORT, kept sentences heard
 
+(v8.46) --labels_dir: a SoccerNet test game. The truth is its Labels-v2.json (17 classes, video times, ~1 s precise)
+instead of the FIFA timeline: offsets 0, and every Labels-v2 type is logged in full (precision on all of them).
+
 usage (repo root):
     python -m evaluation.compare_versions --metadata "../video_test/metadata/<match>" --offset 1=12,2=0 \
         --model_vtt "<yes_v8.37>/<match>" --version v8.39="<out>/full" --version v8.40="<out>/full_ash" ... \
         --out "<out>/version_metrics"
+    python -m evaluation.compare_versions --metadata "../video_test/metadata/<SoccerNet match>" \
+        --labels_dir "../video_test/england_epl/2015-2016/<match>" --model_vtt "<yes>/<match>" \
+        --version v8.46="<fill out>/<match>" --out "<fill out>/version_metrics"
 """
 import csv
 import json
@@ -53,13 +59,18 @@ def q(xs, p):
     return round(xs[min(len(xs) - 1, int(round(p * (len(xs) - 1))))], 1)
 
 
-def truth_of(meta):
+def truth_of(meta, labels_dir=None):
+    """-> (events, source, cover): FIFA timeline, or (v8.46) the SoccerNet labels of the game (Labels-v2, video
+    times: offsets 0; every Labels-v2 class is logged in full, so a line of such a type with no event is wrong)"""
+    if labels_dir:
+        evs, _, source = CY.read_soccernet(labels_dir)
+        return CY.merge_truth(evs), source, CY.COVER_V2
     info = {r["field"]: r["value"] for r in R._read_csv(os.path.join(meta, "match_info.csv"))}
     evs, source = CY.read_fifa(meta, info.get("home_team", ""))
-    return CY.merge_truth(evs), source
+    return CY.merge_truth(evs), source, CY.COVER_FIFA
 
 
-def score_events(lines, truth, off, end, before=10.0, after=20.0, mentions=None):
+def score_events(lines, truth, off, end, before=10.0, after=20.0, mentions=None, cover=None):
     """lines: [{s (time heard / said), types, new_types}] of one half; truth: the half's real events;
     mentions: [{s, types}] used for recall instead of lines (the model row: every mention in the .vtt, as check_yes).
     -> dict of counts and lists"""
@@ -91,7 +102,7 @@ def score_events(lines, truth, off, end, before=10.0, after=20.0, mentions=None)
             acc = {"shot", "goal", "penalty"} if ty == "shot" else {ty}
             m = next((e for e in truth if acc & set(e["types"]) and x["s"] - after <= e["t"] + off <= x["s"] + before),
                      None)
-            marks.append("OK" if m else "NOT_REAL" if CY.COVER_FIFA.get(ty) == CY.FULL else "CHECK")
+            marks.append("OK" if m else "NOT_REAL" if (cover or CY.COVER_FIFA).get(ty) == CY.FULL else "CHECK")
             if ty == "goal":
                 goal_lines += 1
                 goal_real += bool(m)
@@ -130,7 +141,7 @@ def yes_cols(s):
             "short calls heard real/total": f"{s['calls_real']}/{s['calls']}" if s["calls"] else ""}
 
 
-def model_row(model_dir, truth, offsets, halves, meta):
+def model_row(model_dir, truth, offsets, halves, meta, cover=None):
     pk = R.pre_kickoff_from_metadata(meta)
     rows = []
     ends = {}
@@ -143,11 +154,12 @@ def model_row(model_dir, truth, offsets, halves, meta):
         lines, _ = EL.build(cues, pk, context=2, follow=3, dedup=10.0)
         ls = [{"s": ln["event_t"], "types": ln["types"], "new_types": ln["new_types"]} for ln in lines]
         ms = [{"s": c["t"], "arrive": c["arrive"], "types": c["types"]} for c in stream(cues)]
-        rows.append(score_events(ls, [e for e in truth if e["half"] == h], offsets[h], ends[h], mentions=ms))
+        rows.append(score_events(ls, [e for e in truth if e["half"] == h], offsets[h], ends[h], mentions=ms,
+                                 cover=cover))
     return yes_cols(merge(rows))
 
 
-def version_row(path, truth, offsets, halves, game):
+def version_row(path, truth, offsets, halves, game, cover=None):
     rep = json.load(open(os.path.join(path, "report.json"), encoding="utf-8"))
     audio = json.load(open(os.path.join(path, "video", "audio_timeline.json"), encoding="utf-8"))
     tl = json.load(open(os.path.join(path, "timeline", "commentary_timeline.json"), encoding="utf-8"))
@@ -195,7 +207,7 @@ def version_row(path, truth, offsets, halves, game):
             late5 += c.get("shift", 0.0) > 5
             cap += c.get("speed", 1.0) >= 1.24
         end = half_lens[h - 1] if h - 1 < len(half_lens) else max((c["end"] for c in clips), default=0)
-        ev_rows.append(score_events(ls, [e for e in truth if e["half"] == h], offsets[h], end))
+        ev_rows.append(score_events(ls, [e for e in truth if e["half"] == h], offsets[h], end, cover=cover))
         cur = 0.0
         for c in clips:
             if c["start"] > cur:
@@ -229,16 +241,18 @@ def version_row(path, truth, offsets, halves, game):
 
 
 def main(a):
-    truth, source = truth_of(a.metadata)
+    truth, source, cover = truth_of(a.metadata, a.labels_dir)
+    if a.labels_dir:  # Labels-v2 positions are video times: no offset
+        a.offset = "1=0,2=0"
     offsets = {int(k): float(v) for k, v in (x.split("=") for x in a.offset.split(","))}
     game = os.path.basename(os.path.normpath(a.metadata))
     rows = []
     if a.model_vtt:
-        r = model_row(a.model_vtt, truth, offsets, a.halves, a.metadata)
+        r = model_row(a.model_vtt, truth, offsets, a.halves, a.metadata, cover)
         rows.append({"version": a.model_label, **r})
     for spec in a.version:
         name, path = spec.split("=", 1)
-        rows.append({"version": name, **version_row(path, truth, offsets, a.halves, game)})
+        rows.append({"version": name, **version_row(path, truth, offsets, a.halves, game, cover)})
     cols = ["version"] + list(dict.fromkeys(k for r in rows for k in r if k != "version"))
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "version_metrics.csv"), "w", newline="", encoding="utf-8-sig") as f:
@@ -263,6 +277,9 @@ def parser():
     p = ArgumentParser(description="scores of every version of the fill test on one match")
     p.add_argument("--metadata", required=True)
     p.add_argument("--offset", default="1=12,2=0", help="video second = match second + offset (as check_yes found)")
+    p.add_argument("--labels_dir", default=None,
+                   help="(v8.46) SoccerNet game folder with Labels-v2.json (+ Labels-caption.json): the truth instead "
+                        "of the FIFA timeline of --metadata (offsets 0: Labels-v2 is in video time)")
     p.add_argument("--model_vtt", default=None, help="folder with 1_720p.vtt / 2_720p.vtt of SoccerNarrate")
     p.add_argument("--model_label", default="v8.37 model (.vtt)")
     p.add_argument("--version", action="append", default=[], help="name=output folder of a fill run")
