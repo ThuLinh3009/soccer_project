@@ -110,6 +110,7 @@ class NoChecker:
     def check(self, text, src, half, t_video, wrote_llm, live):
         """live: a line about this match now (score, clock, recap, half-time / full-time): its scores and clock are
         checked against the labels; else a score of the source fact is a PAST result (form, head to head)"""
+        text = POSS.sub(r"\1", text)          # (v8.49) "Chelsea's Stamford Bridge" is Chelsea + Stamford Bridge
         facts = self.fc.facts(text, half, t_video)
         src_p = N.plain(src or "")
         past = () if live else ("score",)
@@ -121,7 +122,7 @@ class NoChecker:
             out.append((kind, surf, v, why))
         if wrote_llm and src and text.strip() != src.strip():
             checked = {N.plain(s) for k, s, _, _ in facts if k in ("score", "clock")}
-            extra = numbers(text) - numbers(src)
+            extra = numbers(text) - numbers(src) - form_counts(src)
             for n in sorted(extra):
                 if any(str(int(n)) in c or c in str(int(n)) for c in checked):
                     continue
@@ -131,11 +132,28 @@ class NoChecker:
             src_words = set(src_p.split())
             for nm in proper_names(text):
                 words = set(N.plain(nm).split())
-                if words and not words <= (src_words | self.known):
+                if words and not words <= (src_words | self.known) and not in_text(nm, src):
                     out.append(("name", nm, "UNSUPPORTED", "not in the source fact nor in the match data"))
         if src and not out:
             out.append(("fact", "", "SOURCED", "line written from a pre-kickoff fact"))
         return out
+
+
+POSS = re.compile(r"(\w)['’]s\b")
+FORM = re.compile(r"last (?:five|5) results?:([^.]*)", re.I)
+
+
+def form_counts(src):
+    """(v8.49) 'last five results: loss, win, loss, loss and win' -> {5, 2, 3}: counting them is not inventing"""
+    m = FORM.search(src or "")
+    if not m:
+        return set()
+    words = re.findall(r"\b(win|draw|loss|won|drew|lost)\b", m.group(1).lower())
+    kind = {"won": "win", "drew": "draw", "lost": "loss"}
+    c = {}
+    for w in words:
+        c[kind.get(w, w)] = c.get(kind.get(w, w), 0) + 1
+    return {float(v) for v in c.values()} | {float(len(words))}
 
 
 def flat(s):

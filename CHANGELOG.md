@@ -3,6 +3,18 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.49 (2026-12-16)
+**Sửa bộ chấm câu NO trong `evaluation/eval_sn_match.py`: bỏ các lỗi chấm oan, kết quả khớp với kiểm tay.**
+
+- Dạng sở hữu "X's" bị coi là tên lạ: "Newcastle Utd's", "Chelsea's" thành UNSUPPORTED, và "Chelsea's Stamford Bridge" thành WRONG ("không có trong trận"). Nay bỏ "'s" trước khi kiểm (chỉ ở phần chấm NO, phần chấm YES `pipeline/check_yes.py` không đổi).
+- Tên có nguyên văn trong fact nguồn thì không bị đánh UNSUPPORTED nữa, ví dụ "Premierleague.com".
+- Câu đếm phong độ ("two wins and three losses in their last five") suy ra từ fact "last five results: loss, win, loss, loss and win" không còn bị coi là thêm số.
+- Trận Newcastle–Chelsea (RunPod L40S, v8.47/v8.48), 470 câu NO nghe được:
+  - trước khi sửa: 7 WRONG + 39 UNSUPPORTED;
+  - sau khi sửa: **0 WRONG + 1 UNSUPPORTED**.
+  - Kiểm tay cả 46 câu: 38 câu oan do "'s", 2 câu oan do ".com", 5 câu đếm phong độ đúng. Chỉ 1 câu sai thật: Matic "2012, 2013 và 2014", trong khi fact ghi "2012, 2013 and 2013" (bản thân fact cũng lỗi).
+- Notebook đổi tên sang `_v8.49`.
+
 ## v8.48 (2026-12-16)
 **Tuỳ chọn `VIDEO=0` cho `scripts/runpod_fill_run.sh` / `runpod_sn_match.sh`: không ghép video có lời bình.**
 

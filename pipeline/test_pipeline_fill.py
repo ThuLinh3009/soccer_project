@@ -54,7 +54,7 @@ from yes_flow import event_lines as EL
 from yes_flow import roster as R
 from yes_flow.vtt import read_vtt
 
-VERSION = "v8.48"
+VERSION = "v8.49"
 
 
 def log(msg):
