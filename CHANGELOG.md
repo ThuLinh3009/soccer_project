@@ -3,6 +3,25 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.43 (2026-12-15)
+**So sánh các phiên bản bằng cùng một bộ số đo, trên cùng trận Brazil–Norway.** Module mới `evaluation/compare_versions.py`.
+
+- **Vì sao:** trước đây chỉ có số đo của mô hình SoccerNarrate (v8.37, file .vtt). Chưa có số của các phiên bản v8.39–v8.41, tức là điều người xem thật sự nghe được sau khi xếp lịch và TTS.
+- **YES**, chấm so với timeline FIFA với đúng đáp án, cửa sổ thời gian và độ lệch video như `pipeline/check_yes.py` (hiệp 1 +12 s, hiệp 2 +0 s):
+  - recall, recall@5s, recall@10s; độ trễ p50/p90 tính theo lúc câu **được nói ra** (thời điểm clip phát);
+  - precision trên câu sự kiện; câu bàn thắng thật/tổng;
+  - các câu hô ngắn "Goal!", "Penalty!", "Red card!" đếm riêng, không gộp vào câu sự kiện.
+  - Dòng mô hình tính đúng như check_yes; đã kiểm tra khớp với báo cáo v8.37: recall 29/61, câu sự kiện 25 OK / 54 sai / 89 cần xem, câu bàn thắng 3/31.
+- **NO:**
+  - kho câu: số câu, tỉ lệ do LLM viết, số fact khác nhau, kết quả kiểm tra lộ kết quả;
+  - số câu nghe được, tỉ lệ câu nghe được do LLM viết, số câu bị nhắc lại, số fact khác nhau nghe được.
+- **Âm thanh:**
+  - tỉ lệ thời gian có tiếng, khoảng lặng dài nhất, câu trễ nhất;
+  - số câu trễ quá 5 s, số câu bị bỏ vì quá trễ;
+  - tỉ lệ clip phải tăng tốc tới mức trần 1,25×; số từ mỗi giây đo được.
+- **Output:** `version_metrics.md`, `.csv`, `.json`, mỗi phiên bản một cột.
+- **Ghi chú:** v8.40 và v8.41 dùng lại kho câu NO của v8.39 (cùng md5), nên phần kho câu giống nhau. Bản demo v8.38 (5 phút) không đưa vào bảng.
+
 ## v8.42 (2026-12-15)
 **Crawl thêm fact trước giờ bóng lăn cho luồng NO: FIFA (chính thức) + Wikipedia đúng bản trước giờ bóng lăn.** Module mới `crawler/prekickoff_facts.py`.
 
