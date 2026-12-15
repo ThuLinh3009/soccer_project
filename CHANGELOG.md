@@ -3,6 +3,17 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.39 (2026-12-15)
+**`pipeline/test_pipeline_fill.py`: kho câu NO luôn đúng độ dài cả 2 hiệp.**
+
+- **Lỗi thấy trên RunPod** (bản thử `HALVES=1`, phút 10–15 hiệp 1): kho câu NO được làm cho cả trận, nhưng hiệp 2 không chạy nên độ dài hiệp 2 lấy giá trị mặc định 46 phút thay vì 58 phút. Lần chạy cả trận dùng lại kho này thì 12 phút cuối hiệp 2 không có câu NO.
+- **Sửa:**
+  - độ dài của hiệp không chạy được đọc từ file `.vtt` của hiệp đó;
+  - kho câu đã có nhưng làm cho độ dài hiệp khác thì tự làm lại (in ra lý do).
+- **Đã thử trên máy:** chạy `--halves 1` → kho ghi [3108, 3480] s; chạy lại cả trận → dùng lại kho; kho cũ [3108, 2760] → làm lại.
+- **Kết quả bản thử trên RunPod (v8.38):** gpt-4o-mini viết 538/654 câu (82%; còn lại dùng khuôn câu, chủ yếu vì từ bị cấm như "scored", "leads"); kiểm tra rò rỉ: 0 câu; giọng đo được: ash 2,42 từ/s, onyx 2,22 từ/s.
+- Thư mục output trên RunPod vẫn là `fill_v8.38` (để dùng lại clip giọng đã làm). Các notebook đổi tên sang `_v8.39`.
+
 ## v8.38 (2026-12-15)
 **Bản test mới "fill": luồng YES (SoccerNarrate, bản paper test) giữ câu sự kiện + câu nền đúng; luồng NO lấp chỗ trống và thay câu nền sai; rồi TTS ra video.** Code cũ không sửa: `pipeline/test_pipeline.py`, `voice/live_scheduler.py` giữ nguyên.
 

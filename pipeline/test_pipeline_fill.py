@@ -50,7 +50,7 @@ from yes_flow import event_lines as EL
 from yes_flow import roster as R
 from yes_flow.vtt import read_vtt
 
-VERSION = "v8.38"
+VERSION = "v8.39"
 
 
 def log(msg):
@@ -65,6 +65,18 @@ def run_yes(a, pk, game):
     ns.no_subs, ns.resume, ns.progress_every = False, True, 120.0
     ns.sn_repo, ns.model_id, ns.weights_dir = "none", "none", "none"
     return TP.run_yes(ns, pk, game, os.path.join(a.out, "yes"))
+
+
+def other_half_len(a, half):
+    """(v8.39) length of a half that this run does not say (--halves 1): from its .vtt when there is one, so that
+    the no-flow pool (made for both halves) is right for a later run of the whole match."""
+    if a.yes == "vtt" and a.yes_vtt_dir:
+        p = os.path.join(a.yes_vtt_dir, f"{half}_720p.vtt")
+        if os.path.exists(p):
+            cues = read_vtt(p)
+            if cues:
+                return cues[-1]["end"]
+    return TP.HALF_DEFAULT
 
 
 def tag(c):
@@ -227,7 +239,16 @@ def main(a):
         raise SystemExit(f"no video of half {a.halves[0]} in {a.video_dir} ({', '.join(a.video_names)})")
 
     yes = run_yes(a, pk, game)
-    half_lens = [yes[h][1] if h in yes else TP.HALF_DEFAULT for h in (1, 2)]
+    half_lens = [yes[h][1] if h in yes else other_half_len(a, h) for h in (1, 2)]
+    # (v8.39) the pool is made for both halves; one made with other half lengths (e.g. by a --halves 1 run before
+    # v8.39: half 2 = 46 min instead of 58) is made again, else the end of a half would have no no-flow line
+    pool_path = os.path.join(a.out, "no", game, "commentary_timeline.json")
+    if os.path.exists(pool_path) and not a.overwrite:
+        old = [int(x) for x in json.load(open(pool_path, encoding="utf-8")).get("half_lengths", [])]
+        if old != [int(x) for x in half_lens]:
+            log(f"no flow: the pool was made for halves of {old} s, the halves are {[int(x) for x in half_lens]} s: "
+                f"made again")
+            a.overwrite = True
     pool_path = TP.run_no(a, half_lens, os.path.join(a.out, "no"))
     with open(pool_path, encoding="utf-8") as f:
         pool = [c for c in json.load(f)["comments"] if c.get("flow") == "no"]
