@@ -54,7 +54,7 @@ from yes_flow import event_lines as EL
 from yes_flow import roster as R
 from yes_flow.vtt import read_vtt
 
-VERSION = "v8.49"
+VERSION = "v8.50"
 
 
 def log(msg):
@@ -511,7 +511,8 @@ def parser():
     p.add_argument("--tts_workers", type=int, default=8, help="clips made at the same time")
     p.add_argument("--tts_start", default=None, help="voice only from this time of the half (MM:SS)")
     p.add_argument("--tts_end", default=None, help="... to this time (MM:SS)")
-    p.add_argument("--original_volume", type=float, default=0.25, help="the video's own sound under the voice")
+    p.add_argument("--original_volume", type=float, default=0.0,
+                   help="(v8.50) the video's own sound under the voice; 0 = off (default): it has the real commentator")
     p.add_argument("--no_style", choices=["yes", "presenter"], default="yes",
                    help="(v8.41) speaking style of the no lines: yes = that of the yes lines (lively play-by-play), "
                         "presenter = the presenter style of voice/tts_v2.py (slower)")

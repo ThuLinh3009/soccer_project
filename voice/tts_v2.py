@@ -622,5 +622,7 @@ if __name__ == "__main__":
                    help="(v8.41) ... for the lines of kind no / bg of the timeline (not mandatory): a tighter limit")
     p.add_argument("--pause", type=float, default=0.2,
                    help="silence after a clip; the next line starts at the next whole second after it")
-    p.add_argument("--original_volume", type=float, default=0.25, help="volume of the video's own sound (0 = off)")
+    p.add_argument("--original_volume", type=float, default=0.0,
+                   help="(v8.50) volume of the video's own sound, 0 = off (default): the sound of the broadcast "
+                        "has its own commentator, who would talk under the AI voice")
     main(p.parse_args())

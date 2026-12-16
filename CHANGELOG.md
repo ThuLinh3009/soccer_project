@@ -3,6 +3,15 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.50 (2026-12-16)
+**Video đầu ra không còn tiếng bình luận viên gốc: mặc định tắt âm thanh của video gốc khi ghép giọng AI.**
+
+- Trước đây `--original_volume` mặc định là 0.25 (`voice/tts_v2.py`, `pipeline/test_pipeline_fill.py`). Âm thanh gốc của bản truyền hình, gồm cả giọng bình luận viên thật, được trộn dưới giọng AI ở 25% âm lượng, nên vẫn nghe thấy hai người cùng bình luận. Nay mặc định là 0: video chỉ có giọng AI.
+- `scripts/runpod_fill_run.sh` thêm tuỳ chọn `ORIGINAL_VOLUME` (mặc định 0). Đặt `ORIGINAL_VOLUME=0.25` nếu muốn quay lại kiểu trộn cũ.
+- Trận Newcastle–Chelsea (v8.48) được ghép lại trên RunPod từ hai file giọng AI có sẵn (`video/1_commentary.wav`, `2_commentary.wav`), không chạy lại LLM hay TTS. Kết quả nằm ở `video_ai_only/`: `match_commentary.mp4` và `match_commentary_small.mp4`.
+- Chưa làm: giữ tiếng khán giả nhưng bỏ giọng bình luận viên gốc. Cần tách nguồn âm thanh (ví dụ Demucs), xem `docs/PAPER_PROPOSAL_v2.md`.
+- Notebook đổi tên sang `_v8.50`.
+
 ## v8.49 (2026-12-16)
 **Sửa bộ chấm câu NO trong `evaluation/eval_sn_match.py`: bỏ các lỗi chấm oan, kết quả khớp với kiểm tay.**
 

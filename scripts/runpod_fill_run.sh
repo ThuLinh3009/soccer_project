@@ -25,6 +25,8 @@
 #                            OpenRouter TTS model)   HALVES="1 2"   DURATION=0 (first N s of each half)
 #   TTS_START=10:00 TTS_END=15:00 (voice of one part only, with HALVES=1: a cheap first look)
 #   SMALL=1                  also a lighter copy of the match video (H.264 CRF 28: ~3x smaller to download)
+#   ORIGINAL_VOLUME=0        (v8.50) volume of the broadcast sound under the AI voice; 0 = off (default), because
+#                            it has the real commentator. 0.25 = the old mix (crowd + real commentator, quieter)
 #   VIDEO=0                  (v8.48) no video with commentary: the voice clips and audio_timeline.json are still made
 #                            (every metric is computed from them), only the ffmpeg mux into mp4 is left out
 #   VOICE_YES= VOICE_NO=     voices; empty = the engine's: Puck (openrouter Gemini; also Fenrir, Charon, Orus ...)
@@ -103,6 +105,7 @@ ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR" --out "$OUT" --no_llm "$NO_LLM
       --tts "$TTS" --python "$PY" --halves $HALVES --duration "$DURATION"
       --no_style "$NO_STYLE" --max_late "$MAX_LATE" --max_gap "$MAX_GAP")
 [ "${VIDEO:-1}" = 1 ] && ARGS+=(--video_dir "$VIDEO_DIR")  # (v8.48) VIDEO=0: no mp4
+ARGS+=(--original_volume "${ORIGINAL_VOLUME:-0}")          # (v8.50) no broadcast commentator under the voice
 [ -n "$VOICE_YES" ] && ARGS+=(--voice_yes "$VOICE_YES")
 [ -n "$VOICE_NO" ] && ARGS+=(--voice_no "$VOICE_NO")
 [ -n "$TTS_MODEL" ] && ARGS+=(--tts_model "$TTS_MODEL")
