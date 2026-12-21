@@ -3,6 +3,19 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.53 (2026-12-21)
+**`no_flow_local/`: sửa lỗi notebook Colab dừng ở cell 2 với `AssertionError: Không có .../video_test/metadata/<trận>/lineups.csv`.** Nguyên nhân: metadata trận Newcastle–Chelsea có trên PC nhưng chưa có trên Drive (trước đây trận này chạy trên RunPod, dữ liệu được chép bằng `scp`).
+
+- **Hai notebook** (đổi tên theo phiên bản):
+  - chỉ luồng NO: `colab_local_newcastle_no_v8.53.ipynb`;
+  - YES + NO: `colab_local_newcastle_v8.53.ipynb`.
+- Cell 2 tự tìm metadata trên Drive: `soccer_project/video_test/metadata/`, `soccer_project/metadata/`, `MyDrive/*/soccer_project/...`. Không thấy thì in các chỗ đã tìm, liệt kê những gì đang có, và báo cần upload thư mục nào (2,2 MB) vào đâu.
+- Video cũng được tìm trong `video_test/` thay vì một đường dẫn cố định.
+- **Notebook chỉ luồng NO mặc định `VIDEO = 0`**: không cần upload video (~1,8 GB), chỉ làm âm thanh.
+- `run_no_local.py`: khi không có video, độ dài 2 hiệp lấy từ `metadata/<trận>/half_lengths.txt` (Newcastle: 2700, 3161 s), thay vì 46 phút.
+- Thư mục kết quả trên Drive của notebook NO: `video_test/output_no_local_v8.53/`.
+- Đã test trên PC: không có video thì độ dài hiệp lấy đúng từ `half_lengths.txt`; mọi test của `no_flow_local.tests.test_local` vẫn qua.
+
 ## v8.52 (2026-12-21)
 **`no_flow_local/`: chạy riêng luồng NO local để test trước, rồi mới chạy cả YES + NO.** Không SoccerNarrate, không `.vtt`, không nhãn, không key.
 

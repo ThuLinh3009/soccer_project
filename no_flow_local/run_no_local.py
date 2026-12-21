@@ -1,4 +1,4 @@
-"""(v8.52) The NO flow ALONE with the local models: test it before the whole YES + NO pipeline.
+"""(v8.52, v8.53) The NO flow ALONE with the local models: test it before the whole YES + NO pipeline.
 
     NO    Qwen/Qwen3-4B-Instruct-2507 (vLLM server started here, stopped after) writes the no-flow commentary of the
           match from the pre-kickoff data only (commentary/no_flow_v2.py --live --continuous --no_events, the same
@@ -52,13 +52,21 @@ def video_len(path):
 
 
 def half_lengths(a, video_name):
-    """--half_lengths, else the length of the videos, else 46 min (pipeline/test_pipeline.py HALF_DEFAULT)"""
+    """--half_lengths, else the length of the videos, else (v8.53) <metadata>/half_lengths.txt (the lengths of the
+    SoccerNet videos, crawler/soccernet_adapter.py), else 46 min (pipeline/test_pipeline.py HALF_DEFAULT)"""
     if a.half_lengths:
         return [float(x) for x in a.half_lengths.split(",")]
+    meta = []
+    p = os.path.join(a.metadata, "half_lengths.txt")
+    if os.path.exists(p):
+        try:
+            meta = [float(x) for x in open(p).read().strip().split(",")][:2]
+        except ValueError:
+            meta = []
     out = []
     for h in (1, 2):
         n = video_name and video_len(os.path.join(a.video_dir, video_name.format(half=h)))
-        out.append(n or TP.HALF_DEFAULT)
+        out.append(n or (meta[h - 1] if len(meta) == 2 else TP.HALF_DEFAULT))
     return out
 
 
@@ -106,7 +114,7 @@ def write_no_report(a, game, pool_path, data, stats, check, said_lens):
            "(dòng `LIVE leak check` trong `no_local.log`).",
            "- Giọng Qwen3-TTS: tên cầu thủ có đọc rõ không, tốc độ (từ/giây trong LOCAL.md) có gần WPS lịch đọc không.",
            "- Nếu ổn: chạy cả luồng YES + NO (`no_flow_local/runpod_newcastle.sh` / notebook "
-           "`colab_local_newcastle_v8.51.ipynb`)."]
+           "`colab_local_newcastle_v8.53.ipynb`)."]
     with open(os.path.join(a.out, "NO_ONLY.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
     log("NO-only report -> " + os.path.join(a.out, "NO_ONLY.md") + " and no_only_report.json")
@@ -116,7 +124,8 @@ def parser():
     p = RFL.parser()
     p.description = "NO flow alone with local models: Qwen3-4B-Instruct-2507 (text) and Qwen3-TTS (voice)"
     p.add_argument("--half_lengths", default=None,
-                   help="seconds of the two halves, e.g. 2760,2880; default: the length of the videos, else 46 min")
+                   help="seconds of the two halves, e.g. 2760,2880; default: the length of the videos, else "
+                        "<metadata>/half_lengths.txt, else 46 min")
     return p
 
 

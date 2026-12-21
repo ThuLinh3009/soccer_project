@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # (v8.51) YES + NO with LOCAL models, one match, on a Linux GPU (Colab L4 or RunPod L40S). Shared by
-# no_flow_local/runpod_newcastle.sh and the Colab notebook no_flow_local/notebooks/colab_local_newcastle_v8.51.ipynb.
+# no_flow_local/runpod_newcastle.sh and the Colab notebook no_flow_local/notebooks/colab_local_newcastle_v8.53.ipynb.
 #
 #   YES   SoccerNarrate-7B on the video of both halves, FROM SCRATCH (scripts/fpt_yes_run.sh -> $YES_DIR/{1,2}_720p.vtt;
 #         a half already finished in $YES_DIR is kept, a half stopped in the middle goes on). It ends before the NO
@@ -24,7 +24,7 @@
 #   in $YES_DIR, e.g. made by the Colab notebook before)
 #   NO_ONLY [0] (v8.52: 1 = the NO flow alone, to test it first: no SoccerNarrate, no .vtt; Qwen3-4B writes the
 #   commentary, Qwen3-TTS speaks it -> no_flow_local/run_no_local.py; OUT default $DATA/output/no_local_v8.52/$GAME;
-#   the videos are optional: VIDEO=0 = audio only)
+#   the videos are optional: VIDEO=0 = audio only, the half lengths from HALF_LENGTHS or $META/half_lengths.txt)
 # A run stopped in the middle can be started again: the pool and the voice clips already made are reused.
 set -euo pipefail
 cd "$(dirname "$0")/.."

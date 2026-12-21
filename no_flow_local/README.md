@@ -10,7 +10,7 @@ Hướng thử nghiệm riêng: thay 2 lần gọi API của luồng NO (OpenRou
    `scripts/`) chỉ được `import`. Cần đổi một bước của code cũ thì thay nó **lúc chạy** từ đây (như `run_fill_local.py`)
    hoặc chép sang đây rồi sửa bản chép.
 2. **Đầu ra riêng:** YES + NO: `fill_local_v8.51/` (RunPod), `output_local_v8.51/` (Drive / PC); chỉ NO:
-   `no_local_v8.52/` (RunPod), `output_no_local_v8.52/` (Drive). Không ghi đè các hướng khác.
+   `no_local_v8.52/` (RunPod), `output_no_local_v8.53/` (Drive). Không ghi đè các hướng khác.
 3. **Không key API.**
 4. Chạy lệnh từ thư mục `soccernet-caption-deltalab/`, ví dụ `python -m no_flow_local.run_fill_local ...`.
 
@@ -18,12 +18,12 @@ Hướng thử nghiệm riêng: thay 2 lần gọi API của luồng NO (OpenRou
 
 **Bước 1: chỉ luồng NO** (Qwen3-4B viết lời → Qwen3-TTS đọc, không SoccerNarrate), xem
 [docs/05_CHAY_NO_TRUOC.md](docs/05_CHAY_NO_TRUOC.md):
-- **Colab L4:** `notebooks/colab_local_newcastle_no_v8.52.ipynb`
+- **Colab L4:** `notebooks/colab_local_newcastle_no_v8.53.ipynb`
 - **RunPod L40S:** `bash no_flow_local/runpod_newcastle_no.sh`
 
 **Bước 2: cả YES + NO**, chạy **từ đầu**: SoccerNarrate (YES) → Qwen3-4B (NO) → Qwen3-TTS (giọng), mỗi lúc một model
 trên GPU, xem [docs/04_CHAY_NEWCASTLE.md](docs/04_CHAY_NEWCASTLE.md):
-- **Colab L4:** `notebooks/colab_local_newcastle_v8.51.ipynb`
+- **Colab L4:** `notebooks/colab_local_newcastle_v8.53.ipynb`
 - **RunPod L40S:** `bash no_flow_local/runpod_newcastle.sh`
 
 **Test trên PC (không GPU):** `python -m no_flow_local.tests.test_local` (`--only no`: chỉ phần luồng NO).
@@ -40,8 +40,8 @@ trên GPU, xem [docs/04_CHAY_NEWCASTLE.md](docs/04_CHAY_NEWCASTLE.md):
 | `run_local.sh` | Lõi chung Colab / RunPod: kiểm tra dữ liệu, SoccerNarrate (`scripts/fpt_yes_run.sh`), cài môi trường (vLLM riêng; pipeline + Qwen3-TTS), chạy, đóng gói. `NO_ONLY=1`: bỏ SoccerNarrate, chạy `run_no_local.py` |
 | `runpod_newcastle_no.sh` | (v8.52) Bản RunPod L40S chỉ luồng NO, mặc định 10 phút đầu hiệp 1 |
 | `runpod_newcastle.sh` | Bản RunPod L40S cả YES + NO cho trận Newcastle–Chelsea, chạy từ đầu (`RESUME=1` để chạy tiếp) |
-| `notebooks/colab_local_newcastle_no_v8.52.ipynb` | (v8.52) Bản Colab L4 chỉ luồng NO, có ô nghe giọng |
-| `notebooks/colab_local_newcastle_v8.51.ipynb` | Bản Colab L4 cả YES + NO cho trận Newcastle–Chelsea, có ô chấm với nhãn |
+| `notebooks/colab_local_newcastle_no_v8.53.ipynb` | (v8.52, v8.53) Bản Colab L4 chỉ luồng NO, có ô nghe giọng; tự tìm metadata trên Drive, không cần video |
+| `notebooks/colab_local_newcastle_v8.53.ipynb` | Bản Colab L4 cả YES + NO cho trận Newcastle–Chelsea, có ô chấm với nhãn |
 | `tests/test_local.py`, `tests/fake_llm_server.py` | Test cả chuỗi trên PC: server LLM giả, giọng giả |
 
 ## Tài liệu
