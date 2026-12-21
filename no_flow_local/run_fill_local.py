@@ -1,0 +1,304 @@
+"""(v8.51) The YES + NO "fill" pipeline (pipeline/test_pipeline_fill.py, unchanged) with LOCAL models only:
+
+    YES   SoccerNarrate-7B .vtt of the two halves (already local: scripts/fpt_yes_run.sh / pipeline.yes_run)
+    NO    Qwen/Qwen3-4B-Instruct-2507 writes the no-flow pool from the pre-kickoff data (vLLM server started here,
+          stopped when the pool is written: the GPU is free again for the voice)
+    voice Qwen3-TTS (Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice, voice Ryan) makes every clip in this process
+    video voice/tts_v2.py (unchanged) places the clips, speeds up the ones that are too long, mixes the video
+
+How it plugs in without changing the old files (only in this process):
+  - pipeline.test_pipeline.run_no  -> local_run_no: the pool is made by no_flow_local/no_local.py (no_flow_v2 with
+    the local client) at the same place <out>/no/<game>/commentary_timeline.json (reused when there, as before);
+  - pipeline.test_pipeline_fill.make_clips -> local_make_clips: every clip of the cache voice/tts_v2.py reads is made
+    by Qwen3-TTS (the same cache file names: tts_v2 then finds them all and calls no API). --tts fake of the old
+    pipeline works the same way.
+
+Every option of pipeline/test_pipeline_fill.py works (--halves, --duration, --max_gap, --wps_yes ...), plus the
+local ones below. No API key is read.
+
+usage (repo root, the Python env with qwen-tts):
+    python -m no_flow_local.run_fill_local --metadata "<meta>/<game>" --yes_vtt_dir "<folder with 1_720p.vtt>" \
+        --video_dir "<folder with 1_720p.mkv>" --out "<out>/<game>" --vllm_python "<vllm env>/bin/python" --fill_llm
+    test without GPU: --llm_backend external --llm_url <fake server> --local_tts fake
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+from no_flow_local import VERSION
+from no_flow_local.llm_local import DEFAULT_MODEL as LLM_MODEL, DEFAULT_URL, server_models, wait_server
+from no_flow_local.tts_qwen import DEFAULT_MODEL as TTS_MODEL, make_engine
+from pipeline import test_pipeline as TP
+from pipeline import test_pipeline_fill as TPF
+
+STATS = {"llm": {}, "tts": {"clips": 0, "words": 0, "speech_s": 0.0, "wall_s": 0.0, "failed": [], "load_s": 0.0}}
+_ENGINE = []
+
+
+def log(msg):
+    print(f"[{VERSION}] {msg}", flush=True)
+
+
+# ------------------------------------------------------------------ NO: the pool with the local LLM
+
+def start_vllm(a):
+    """vLLM server of --llm_model on --llm_url (port), in its own process group. -> Popen"""
+    port = re.search(r":(\d+)", a.llm_url.split("//", 1)[-1])
+    port = port.group(1) if port else "8000"
+    vbin = os.path.join(os.path.dirname(a.vllm_python), "vllm")
+    cmd = ([vbin, "serve", a.llm_model] if os.path.exists(vbin) else
+           [a.vllm_python, "-m", "vllm.entrypoints.openai.api_server", "--model", a.llm_model])
+    cmd += ["--host", "127.0.0.1", "--port", port, "--seed", str(a.llm_seed)] + a.vllm_args.split()
+    vlog = os.path.join(a.out, "vllm.log")
+    log(f"LLM: starting vLLM ({' '.join(cmd[1:3])} ...), log {vlog}; the first start downloads the weights (~8 GB)")
+    f = open(vlog, "a", encoding="utf-8")
+    return subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
+                            env={**os.environ, "VLLM_LOGGING_LEVEL": "WARNING"})
+
+
+def stop_vllm(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (AttributeError, ProcessLookupError, PermissionError):
+        proc.terminate()
+    try:
+        proc.wait(90)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (AttributeError, ProcessLookupError, PermissionError):
+            proc.kill()
+        proc.wait(30)
+    if shutil.which("nvidia-smi"):  # wait until the GPU memory of the server is given back
+        for _ in range(30):
+            out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"],
+                                 capture_output=True, text=True).stdout
+            if str(proc.pid) not in out.split():
+                break
+            time.sleep(2)
+    log("LLM: vLLM server stopped (GPU free for the voice)")
+
+
+def follow(proc, path, every=60):
+    """Wait for the no-flow process, printing its progress ([i/n] lines) every `every` s."""
+    last = 0
+    while proc.poll() is None:
+        time.sleep(5)
+        if time.time() - last >= every:
+            last = time.time()
+            try:
+                lines = [ln for ln in open(path, encoding="utf-8", errors="replace").read().splitlines()
+                         if ln.startswith("[") and "/" in ln.split("]")[0]]
+            except OSError:
+                lines = []
+            if lines:
+                log(f"  NO flow: {lines[-1][:110]}")
+    return proc.returncode
+
+
+def local_run_no(a, half_lens, out_no):
+    """Replaces pipeline.test_pipeline.run_no: the same pool, written by the local LLM."""
+    game = os.path.basename(os.path.normpath(a.metadata))
+    pool = os.path.join(out_no, game, "commentary_timeline.json")
+    if os.path.exists(pool) and not a.overwrite:
+        log(f"NO flow: pool already made -> {pool}")
+        STATS["llm"]["reused_pool"] = True
+        return pool
+    rest = ["--metadata", a.metadata, "--half_lengths", ",".join(str(int(x)) for x in half_lens), "--no_events",
+            "--live", "--continuous", "--llm", "openrouter", "--openai_model", a.llm_model, "--rpm", "0",
+            "--out_dir", out_no, "--fill_reuse", str(a.fill_reuse)]
+    if a.fill_llm:
+        rest += ["--fill_llm"]
+    rest += a.no_extra.split()
+    backend = "hf" if a.llm_backend == "hf" else "vllm"
+    cmd = [a.python, "-m", "no_flow_local.no_local", "--llm_backend", backend, "--llm_url", a.llm_url,
+           "--llm_seed", str(a.llm_seed), "--"] + rest
+    server, t0 = None, time.time()
+    try:
+        if a.llm_backend == "vllm":
+            if server_models(a.llm_url) is None:
+                server = start_vllm(a)
+            waited = wait_server(a.llm_url, a.llm_model, timeout=a.llm_start_timeout, proc=server)
+            log(f"LLM: {a.llm_model} ready at {a.llm_url} after {waited:.0f} s")
+        elif a.llm_backend == "external":
+            wait_server(a.llm_url, a.llm_model, timeout=60)
+        nlog = os.path.join(a.out, "no_local.log")
+        log(f"NO flow: {a.llm_model} ({a.llm_backend}) writes the pool, log {nlog}")
+        with open(nlog, "w", encoding="utf-8") as f:
+            proc = subprocess.Popen(cmd, cwd=TP.REPO, stdout=f, stderr=subprocess.STDOUT,
+                                    env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            code = follow(proc, nlog)
+        text = open(nlog, encoding="utf-8", errors="replace").read()
+        tail = [ln for ln in text.splitlines() if not ln.startswith("[") or VERSION in ln]
+        log("NO flow output:\n" + "\n".join("    " + ln for ln in tail[-14:]))
+        if code or not os.path.exists(pool):
+            raise SystemExit(f"NO flow failed (exit code {code}): see {nlog}")
+        m = re.search(r"(\d+) no-flow lines: (\d+) by the LLM", text)
+        s = re.search(r"LLM wrote (\d+) of the (\d+) lines", text)
+        r = re.search(r"local LLM: (\d+) answers, ([\d.]+) s each", text)
+        STATS["llm"].update({"model": a.llm_model, "backend": a.llm_backend,
+                             "lines": int(m.group(1)) if m else None, "by_llm": int(m.group(2)) if m else None,
+                             "asked": int(s.group(2)) if s else None, "answers": int(r.group(1)) if r else None,
+                             "s_per_answer": float(r.group(2)) if r else None,
+                             "minutes": round((time.time() - t0) / 60, 1)})
+    finally:
+        stop_vllm(server)
+    return pool
+
+
+# ------------------------------------------------------------------ voice: every clip with Qwen3-TTS
+
+def engine(a):
+    if not _ENGINE:
+        t0 = time.time()
+        _ENGINE.append(make_engine(a.local_tts, model=a.tts_model_id, use_instruct=not a.no_instruct,
+                                   wps=a.fake_wps))
+        STATS["tts"]["load_s"] = round(time.time() - t0, 1)
+    return _ENGINE[0]
+
+
+def local_make_clips(items, a):
+    """Replaces pipeline.test_pipeline_fill.make_clips: the same cache files, made by Qwen3-TTS (batches of
+    --tts_batch lines of similar length). A line that still fails after one more try alone gets 0.3 s of silence
+    (voice/tts_v2.py would otherwise ask an API for it) and is listed in local_report.json. -> failed"""
+    from api.gemini_client import save_wav
+    todo = list({x["path"]: x for x in items if not os.path.exists(x["path"])}.values())
+    log(f"voice: {len(items)} lines, {len(todo)} clips to make, {len(items) - len(todo)} cached")
+    if not todo:
+        return 0
+    tts = engine(a)
+    todo.sort(key=lambda x: len(x["say"]))
+    st, t0, failed, done = STATS["tts"], time.time(), 0, 0
+
+    def save(x, pcm, rate):
+        save_wav(x["path"], pcm, rate)
+        st["clips"] += 1
+        st["words"] += len(x["say"].split())
+        st["speech_s"] += len(pcm) / 2 / rate
+
+    for i in range(0, len(todo), a.tts_batch):
+        batch = todo[i:i + a.tts_batch]
+        req = [{"text": x["say"], "speaker": x["voice"], "instruct": x["style"]} for x in batch]
+        try:
+            for x, (pcm, rate) in zip(batch, tts.speak(req)):
+                save(x, pcm, rate)
+        except SystemExit:
+            raise
+        except Exception as e:  # the batch failed: each line alone
+            log(f"  batch failed ({str(e)[:120]}): one line at a time")
+            for x, r in zip(batch, req):
+                try:
+                    (pcm, rate), = tts.speak([r])
+                    save(x, pcm, rate)
+                except Exception as e1:
+                    failed += 1
+                    st["failed"].append({"text": x["say"], "error": str(e1)[:200]})
+                    save_wav(x["path"], b"\0\0" * int(0.3 * 24000), 24000)
+        done += len(batch)
+        if done % (a.tts_batch * 10) < a.tts_batch or done == len(todo):
+            el = time.time() - t0
+            log(f"  {done}/{len(todo)} clips, {el / 60:.1f} min, ~{el / done * (len(todo) - done) / 60:.0f} min left")
+    st["wall_s"] += time.time() - t0
+    if st["speech_s"]:
+        log(f"voice: {st['words'] / st['speech_s']:.2f} words/s of speech (the schedule assumes --wps_yes "
+            f"{a.wps_yes}, --wps_no {a.wps_no}), x{st['speech_s'] / max(st['wall_s'], 1e-6):.1f} real time")
+    return failed
+
+
+# ------------------------------------------------------------------ main
+
+def local_report(a, t_start):
+    st = STATS["tts"]
+    rep = {"version": VERSION, "game": os.path.basename(os.path.normpath(a.metadata)),
+           "llm": STATS["llm"], "voice": {"backend": a.local_tts, "model": a.tts_model_id,
+                                          "voices": [a.voice_yes, a.voice_no], "instruct": not a.no_instruct,
+                                          "clips_made": st["clips"], "failed": len(st["failed"]),
+                                          "failed_lines": st["failed"][:50], "load_s": st["load_s"],
+                                          "minutes": round(st["wall_s"] / 60, 1),
+                                          "words_per_s": round(st["words"] / st["speech_s"], 2) if st["speech_s"]
+                                          else None,
+                                          "x_real_time": round(st["speech_s"] / st["wall_s"], 2) if st["wall_s"]
+                                          else None},
+           "gpu": subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                                 capture_output=True, text=True).stdout.strip() if shutil.which("nvidia-smi") else None,
+           "minutes": round((time.time() - t_start) / 60, 1)}
+    with open(os.path.join(a.out, "local_report.json"), "w", encoding="utf-8") as f:
+        json.dump(rep, f, indent=1, ensure_ascii=False)
+    L, v = STATS["llm"], rep["voice"]
+    md = [f"# Chạy local ({VERSION}): {rep['game']}", "",
+          f"- GPU: {rep['gpu'] or '-'}; tổng thời gian {rep['minutes']} phút",
+          f"- NO: `{a.llm_model}` ({a.llm_backend})" + (" — dùng lại pool có sẵn" if L.get("reused_pool") else
+          f": {L.get('lines')} câu, LLM viết {L.get('by_llm')} / {L.get('asked')} câu được hỏi, "
+          f"{L.get('s_per_answer')} s mỗi câu trả lời, {L.get('minutes')} phút"),
+          f"- Giọng: `{v['model']}` ({v['backend']}), giọng {v['voices'][0]} / {v['voices'][1]}, "
+          f"lệnh phong cách {'có' if v['instruct'] else 'không'}: {v['clips_made']} clip mới, {v['failed']} lỗi, "
+          f"{v['words_per_s']} từ/giây, x{v['x_real_time']} thời gian thực, {v['minutes']} phút",
+          f"- Lịch đọc giả định {a.wps_yes} / {a.wps_no} từ/giây (YES / NO). Nếu tốc độ thật khác nhiều, chạy lại "
+          f"với WPS=<số đo được> (chỉ bước xếp lịch + giọng; clip đã làm được dùng lại).", "",
+          "Chấm với nhãn (trên PC hoặc ô cuối của notebook): `python -m evaluation.eval_sn_match --metadata ... "
+          "--labels_dir ... --fill <out> --label local-v8.51`"]
+    with open(os.path.join(a.out, "LOCAL.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(md) + "\n")
+    log("local report -> " + os.path.join(a.out, "local_report.json") + " and LOCAL.md")
+
+
+def parser():
+    p = TPF.parser()
+    p.description = "YES + NO fill pipeline with local models: Qwen3-4B-Instruct-2507 (NO) and Qwen3-TTS (voice)"
+    g = p.add_argument_group("local models (v8.51)")
+    g.add_argument("--llm_backend", choices=["vllm", "hf", "external"], default="vllm",
+                   help="vllm: start a vLLM server (--vllm_python) for the pool, stop it after; hf: transformers in "
+                        "the no-flow process; external: a server already running at --llm_url")
+    g.add_argument("--llm_model", default=LLM_MODEL)
+    g.add_argument("--llm_url", default=DEFAULT_URL)
+    g.add_argument("--llm_seed", type=int, default=0)
+    g.add_argument("--vllm_python", default=None, help="python of the vLLM env (its own env: vLLM pins torch)")
+    g.add_argument("--vllm_args", default="--gpu-memory-utilization 0.85 --max-model-len 8192",
+                   help="more options of vllm serve")
+    g.add_argument("--llm_start_timeout", type=float, default=1800)
+    g.add_argument("--local_tts", choices=["qwen", "fake", "none"], default="qwen")
+    g.add_argument("--tts_model_id", default=TTS_MODEL)
+    g.add_argument("--tts_batch", type=int, default=8)
+    g.add_argument("--no_instruct", action="store_true", help="no speaking style (e.g. the 0.6B model)")
+    g.add_argument("--no_fill_llm", dest="fill_llm", action="store_false",
+                   help="the FILL lines stay templates (default here: the local LLM writes them too, it costs nothing)")
+    p.set_defaults(voice_yes="Ryan", fill_llm=True)
+    return p
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    t_start = time.time()
+    for d in (a.metadata, a.video_dir, a.yes_vtt_dir):
+        for name in ("Labels-v2.json", "Labels-caption.json"):
+            if d and os.path.exists(os.path.join(d, name)):
+                raise SystemExit(f"STOP: {name} is in {d}: the labels are the answer, the pipeline must not see them "
+                                 f"(copy only the videos / metadata / .vtt; score with evaluation.eval_sn_match)")
+    if a.llm_backend == "vllm" and not a.vllm_python and server_models(a.llm_url) is None:
+        raise SystemExit("--llm_backend vllm needs --vllm_python (the python of the vLLM env), or a server already "
+                         f"running at {a.llm_url}")
+    a.voice_no = a.voice_no or a.voice_yes
+    a.no_llm = f"local {a.llm_model}"
+    # the old pipeline's voice path with every clip made here: engine name "openai" only names the cache files
+    a.tts = "none" if a.local_tts == "none" else "openai"
+    a.tts_model = f"local:{a.local_tts}:{a.tts_model_id}:{'instruct' if not a.no_instruct else 'plain'}"
+    os.makedirs(a.out, exist_ok=True)
+    TP.run_no = local_run_no
+    TPF.make_clips = local_make_clips
+    log(f"YES {a.yes_vtt_dir} | NO {a.llm_model} ({a.llm_backend}) | voice {a.local_tts} {a.tts_model_id} "
+        f"({a.voice_yes}/{a.voice_no}) | out {a.out}")
+    try:
+        TPF.main(a)
+    finally:
+        local_report(a, t_start)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

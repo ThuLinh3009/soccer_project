@@ -1,0 +1,52 @@
+# no_flow_local: luồng NO chạy local, nhiều ngôn ngữ (hướng thử nghiệm)
+
+Hướng thử nghiệm riêng: thay 2 lần gọi API của luồng NO (OpenRouter `gpt-4o-mini` viết câu, `gemini-3.8-flash-tts`
+đọc giọng) bằng model chạy trên GPU của mình: **`Qwen/Qwen3-4B-Instruct-2507`** viết câu, **Qwen3-TTS**
+(`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`) đọc giọng. Tiếng Anh trước; ngôn ngữ khác (`vi`, …) sau.
+
+## Quy tắc của folder này
+
+1. **Không sửa file nào ngoài folder này.** Code cũ (`commentary/`, `voice/`, `api/`, `pipeline/`, `yes_flow/`,
+   `scripts/`) chỉ được `import`. Cần đổi một bước của code cũ thì thay nó **lúc chạy** từ đây (như `run_fill_local.py`)
+   hoặc chép sang đây rồi sửa bản chép.
+2. **Đầu ra riêng:** `fill_local_v8.51/` (RunPod), `output_local_v8.51/` (Drive / PC), không ghi đè các hướng khác.
+3. **Không key API.**
+4. Chạy lệnh từ thư mục `soccernet-caption-deltalab/`, ví dụ `python -m no_flow_local.run_fill_local ...`.
+
+## Chạy
+
+- **Colab L4:** `notebooks/colab_local_newcastle_v8.51.ipynb`
+- **RunPod L40S:** `bash no_flow_local/runpod_newcastle.sh`
+- **Test trên PC (không GPU):** `python -m no_flow_local.tests.test_local`
+
+Colab và RunPod chạy **từ đầu**: SoccerNarrate (YES) → Qwen3-4B (NO) → Qwen3-TTS (giọng), mỗi lúc một model trên GPU.
+
+Hướng dẫn đầy đủ: [docs/04_CHAY_NEWCASTLE.md](docs/04_CHAY_NEWCASTLE.md).
+
+## File
+
+| File | Việc |
+|---|---|
+| `llm_local.py` | Client LLM local: `LocalChat` (server vLLM, chuẩn OpenAI), `HFChat` (transformers), chờ server sẵn sàng |
+| `no_local.py` | Chạy `commentary/no_flow_v2.py` với client local (thay client OpenRouter trong tiến trình, file gốc không đổi) |
+| `tts_qwen.py` | Qwen3-TTS → PCM 24 kHz; `FakeTTS` (tiếng bíp); chạy riêng để nghe thử vài câu |
+| `run_fill_local.py` | Pipeline YES + NO (`pipeline/test_pipeline_fill.py`) với 2 bước thay bằng local: kho câu NO và clip giọng |
+| `run_local.sh` | Lõi chung Colab / RunPod: kiểm tra dữ liệu, SoccerNarrate (`scripts/fpt_yes_run.sh`), cài môi trường (vLLM riêng; pipeline + Qwen3-TTS), chạy, đóng gói |
+| `runpod_newcastle.sh` | Bản RunPod L40S cho trận Newcastle–Chelsea, chạy từ đầu (`RESUME=1` để chạy tiếp) |
+| `notebooks/colab_local_newcastle_v8.51.ipynb` | Bản Colab L4 cho trận Newcastle–Chelsea, có ô chấm với nhãn |
+| `tests/test_local.py`, `tests/fake_llm_server.py` | Test cả chuỗi trên PC: server LLM giả, giọng giả |
+
+## Tài liệu
+
+| File | Nội dung |
+|---|---|
+| [docs/01_CAC_CASE_XU_LY.md](docs/01_CAC_CASE_XU_LY.md) | Các case cần xử lý (cả đa ngôn ngữ), thứ tự làm, bộ test, việc cần chốt |
+| [docs/02_HUONG_DAN_LLM_TTS_LOCAL.md](docs/02_HUONG_DAN_LLM_TTS_LOCAL.md) | Giải thích phần gọi API và cách làm LLM / TTS local |
+| [docs/03_PIPELINE_CAC_BUOC.md](docs/03_PIPELINE_CAC_BUOC.md) | Kế hoạch từ đầu: tải gì, key, GPU, đánh giá; cách gọi 2 model Qwen |
+| [docs/04_CHAY_NEWCASTLE.md](docs/04_CHAY_NEWCASTLE.md) | **Chạy YES + NO local trận Newcastle–Chelsea** trên Colab L4 / RunPod L40S, chấm với nhãn |
+
+## Trạng thái
+
+- 2026-12-21: tài liệu 01–03.
+- v8.51 (2026-12-21): code chạy YES + NO local (tiếng Anh), Colab L4 + RunPod L40S. Đã test cả chuỗi trên PC (không
+  GPU, model giả). Chưa chạy trên GPU.

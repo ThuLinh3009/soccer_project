@@ -3,6 +3,34 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.51 (2026-12-21)
+**Hướng thử nghiệm mới `no_flow_local/`: YES + NO chạy hoàn toàn local, không API, không key.** Luồng NO viết câu bằng `Qwen/Qwen3-4B-Instruct-2507` (vLLM), giọng đọc bằng Qwen3-TTS (`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`, giọng Ryan). Trận test: Newcastle Utd 2-2 Chelsea (có nhãn).
+
+- **Không sửa file nào ngoài `no_flow_local/`.** Pipeline cũ (`pipeline/test_pipeline_fill.py`, `commentary/no_flow_v2.py`, `voice/tts_v2.py`) được import. Chỉ 2 bước được thay lúc chạy:
+  - bước viết kho câu NO: `no_flow_v2` chạy với client local thay cho client OpenRouter. Vẫn cùng prompt, cùng bộ kiểm tra câu, cùng câu dự phòng;
+  - bước làm clip giọng: Qwen3-TTS làm mọi clip vào đúng cache mà `tts_v2` đọc, nên `tts_v2` không gọi API nào. Cơ chế giống `--tts fake` có sẵn.
+- **Hai bản chạy:**
+  - Colab L4: `no_flow_local/notebooks/colab_local_newcastle_v8.51.ipynb`, có ô chấm với nhãn;
+  - RunPod L40S: `no_flow_local/runpod_newcastle.sh`.
+  - Lõi chung: `no_flow_local/run_local.sh`.
+- **Chạy lại từ đầu, mỗi lúc một model trên GPU:**
+  1. YES: SoccerNarrate-7B chạy trên video 2 hiệp (RunPod: `scripts/fpt_yes_run.sh`; Colab: `pipeline.yes_run`) vào thư mục mới `yes_local_v8.51/`;
+  2. NO: server vLLM bật, viết xong kho câu NO thì tắt;
+  3. giọng: Qwen3-TTS mới được nạp.
+  - Không dùng gì của lần chạy cũ (`.vtt`, kho câu NO, clip giọng). Thư mục kết quả đã có dữ liệu thì dừng, trừ khi `RESUME=1` (Colab: `RESUME = True`) để chạy tiếp.
+- **Bảo vệ nhãn:** dừng ngay nếu thấy `Labels-v2.json` / `Labels-caption.json` trong thư mục metadata, video hoặc `.vtt`. Nhãn chỉ được đọc ở bước chấm `evaluation.eval_sn_match`.
+- **Báo cáo mới `LOCAL.md` / `local_report.json`:**
+  - NO: số câu, số câu LLM viết, số giây mỗi câu;
+  - giọng: số clip, số clip lỗi, tốc độ nói đo được (từ/giây), nhanh hơn thời gian thực bao nhiêu lần;
+  - GPU, tổng thời gian.
+- **Đã test trên PC** (không GPU, `python -m no_flow_local.tests.test_local`): 5 phút đầu hiệp 1, server LLM giả trả lại FACT, giọng là tiếng bíp. SoccerNarrate không chạy được trên PC, nên bài test dùng `.vtt` v8.47 có sẵn thay cho bước YES.
+  - Kho câu NO 623 câu viết qua client local (LLM được hỏi 33 câu, viết đủ 33).
+  - 57 clip được làm; `tts_v2` lấy đủ 57 từ cache, không gọi API.
+  - Bộ chặn nhãn hoạt động.
+  - `eval_sn_match` chạy được trên kết quả.
+- **Chưa chạy trên GPU** (chuỗi SoccerNarrate → vLLM + Qwen3-4B → Qwen3-TTS trong một lần chạy, cài môi trường Colab / RunPod).
+- Notebook cũ trong `notebooks/` giữ tên `_v8.50`, để không ảnh hưởng các hướng đang chạy khác. Notebook của hướng này nằm trong `no_flow_local/notebooks/`.
+
 ## v8.50 (2026-12-16)
 **Video đầu ra không còn tiếng bình luận viên gốc: mặc định tắt âm thanh của video gốc khi ghép giọng AI.**
 
