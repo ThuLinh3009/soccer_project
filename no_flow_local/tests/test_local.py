@@ -1,10 +1,11 @@
-"""(v8.51) Test of the local chain on the PC, no GPU, no model, no key:
+"""(v8.51, v8.52) Test of the local chain on the PC, no GPU, no model, no key:
 
   1. the labels guard stops the run when Labels-v2.json is in a folder the pipeline reads;
   2. the local LLM client: answers, <think> removed, a dead server stops the run;
   3. the whole YES + NO pipeline on Newcastle Utd 2-2 Chelsea (first --duration s of half 1): the .vtt of the v8.47
      SoccerNarrate run, the NO pool written through the local client (fake server answering with the FACT), the
-     voice clips made by local_make_clips (tones), voice/tts_v2.py finding them all in its cache (no API call).
+     voice clips made by local_make_clips (tones), voice/tts_v2.py finding them all in its cache (no API call);
+  4. (v8.52) the NO flow alone (no_flow_local/run_no_local.py): no .vtt, the same pool, voice, NO_ONLY.md.
 
     python -m no_flow_local.tests.test_local --out <scratch folder> [--duration 300]
 """
@@ -75,11 +76,36 @@ def test_pipeline(out, port, duration):
           f"{len(audio['clips'])} placed -> {run}")
 
 
+def test_no_only(out, port, duration):
+    from no_flow_local import run_no_local as R
+    meta = os.path.join(VT, "metadata", GAME)
+    run = os.path.join(out, "no_only", GAME)
+    shutil.rmtree(run, ignore_errors=True)
+    R.main(["--metadata", meta, "--out", run, "--halves", "1", "--duration", str(duration),
+            "--half_lengths", "2760,2880", "--llm_backend", "external", "--llm_url", f"http://127.0.0.1:{port}/v1",
+            "--local_tts", "fake", "--no_extra", "--min_llm_share 0.6"])
+    pool = json.load(open(os.path.join(run, "no", GAME, "commentary_timeline.json"), encoding="utf-8"))
+    assert pool["llm"] == "local-vllm" and pool["half_lengths"] == [2760, 2880], (pool["llm"], pool["half_lengths"])
+    rep = json.load(open(os.path.join(run, "no_only_report.json"), encoding="utf-8"))
+    h = rep["halves"]["1"]
+    assert h["lines"] and h["by_llm"], h
+    assert h["audio"] and h["audio"]["clips"], h
+    assert all(c["flow"] == "no" for c in pool["comments"]), "a yes line in the NO-only run"
+    log = open(os.path.join(run, "video", "tts.log"), encoding="utf-8").read()
+    assert "TTS failed" not in log, "voice/tts_v2.py tried an API: a clip was missing from the cache"
+    assert os.path.exists(os.path.join(run, "NO_ONLY.md"))
+    loc = json.load(open(os.path.join(run, "local_report.json"), encoding="utf-8"))
+    assert loc["voice"]["failed"] == 0, loc["voice"]
+    print(f"OK NO only: half 1 first {duration} s: {h['lines']} lines ({h['by_llm']} by the local LLM), "
+          f"{h['audio']['clips']} clips placed, longest silence {h['audio']['longest_silence']} s -> {run}")
+
+
 if __name__ == "__main__":
     p = ArgumentParser()
     p.add_argument("--out", default=None)
     p.add_argument("--duration", type=int, default=300)
     p.add_argument("--port", type=int, default=8011)
+    p.add_argument("--only", choices=["all", "no"], default="all", help="no = only the test of the NO flow alone")
     a = p.parse_args()
     out = a.out or tempfile.mkdtemp(prefix="no_flow_local_test_")
     os.chdir(REPO)
@@ -89,7 +115,9 @@ if __name__ == "__main__":
     try:
         test_client(a.port)
         test_labels_guard(out)
-        test_pipeline(out, a.port, a.duration)
+        test_no_only(out, a.port, a.duration)
+        if a.only == "all":
+            test_pipeline(out, a.port, a.duration)
     finally:
         srv.shutdown()
     print("ALL OK")

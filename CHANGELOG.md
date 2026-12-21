@@ -3,6 +3,34 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.52 (2026-12-21)
+**`no_flow_local/`: chạy riêng luồng NO local để test trước, rồi mới chạy cả YES + NO.** Không SoccerNarrate, không `.vtt`, không nhãn, không key.
+
+- **`no_flow_local/run_no_local.py`:**
+  - Qwen3-4B-Instruct-2507 (vLLM) viết lời NO từ dữ liệu trước giờ bóng lăn. Kho câu giống hệt kho mà lần chạy YES + NO dùng (`no_flow_v2 --live --continuous --no_events`).
+  - Qwen3-TTS đọc lời; `voice/tts_v2.py` (không sửa) xếp các clip thành âm thanh từng hiệp, và video nếu có `--video_dir`.
+  - Dùng lại `local_run_no` / `local_make_clips` của `run_fill_local.py`.
+  - Độ dài hiệp lấy từ video (ffprobe), hoặc `--half_lengths`, nếu không có thì 46 phút.
+  - Với `--duration`: chỉ đọc N giây đầu, và LLM chỉ viết phần đó (`--llm_end`).
+  - Lời được làm lại khi độ dài hiệp hoặc phần LLM viết thay đổi (`no/made_with.json`), ví dụ khi chạy cả trận sau lần thử 10 phút. Clip giọng của câu không đổi được dùng lại.
+  - Báo cáo `NO_ONLY.md` / `no_only_report.json`: số câu, số câu LLM viết / giữ mẫu, khoảng lặng dài nhất, câu trễ, 10 câu đầu mỗi hiệp.
+- **`no_flow_local/run_local.sh`** thêm `NO_ONLY=1`:
+  - bỏ bước SoccerNarrate, chạy `run_no_local.py`;
+  - ghi vào `no_local_v8.52/`;
+  - đổi âm thanh từng hiệp sang `.m4a` để nghe trên PC;
+  - thêm `HALF_LENGTHS` để đặt độ dài hiệp khi không có video.
+- **Hai bản chạy:**
+  - RunPod: `no_flow_local/runpod_newcastle_no.sh` (mặc định 10 phút đầu hiệp 1);
+  - Colab L4: `no_flow_local/notebooks/colab_local_newcastle_no_v8.52.ipynb`, có ô nghe giọng.
+  - Hướng dẫn: `no_flow_local/docs/05_CHAY_NO_TRUOC.md`.
+- `WPS` nay cũng đặt nhịp của lời NO (`no_flow_v2 --wps`) khi chạy riêng luồng NO.
+- Bản YES + NO (v8.51: `runpod_newcastle.sh`, notebook `_v8.51`, thư mục `fill_local_v8.51/`) không đổi.
+- **Đã test trên PC** (không GPU, `python -m no_flow_local.tests.test_local`, thêm `test_no_only`):
+  - 5 phút đầu hiệp 1: 33 câu, LLM giả viết đủ 33, 33 clip, `tts_v2` lấy hết từ cache, khoảng lặng dài nhất 5 s;
+  - chạy lại với 10 phút: lời được làm lại, 33 clip cũ được dùng lại;
+  - bài test YES + NO cũ vẫn qua.
+- **Chưa chạy trên GPU.**
+
 ## v8.51 (2026-12-21)
 **Hướng thử nghiệm mới `no_flow_local/`: YES + NO chạy hoàn toàn local, không API, không key.** Luồng NO viết câu bằng `Qwen/Qwen3-4B-Instruct-2507` (vLLM), giọng đọc bằng Qwen3-TTS (`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`, giọng Ryan). Trận test: Newcastle Utd 2-2 Chelsea (có nhãn).
 
