@@ -10,6 +10,7 @@
     python -m no_flow_local.tests.test_local --out <scratch folder> [--duration 300]
 """
 import json
+import re
 import os
 import shutil
 import sys
@@ -101,25 +102,17 @@ def test_no_only(out, port, duration):
 
 
 def test_fill_repeats(out):
-    """(v8.54) the whole match with the templates: no_flow_local/fill_rotation.py says a FILL fact at most twice,
-    never twice within 60 min, and leaves no silence over 3 s (the old choice: the same line 10 times, every 10 min)"""
-    import runpy
+    """(v8.54) the whole match with the templates: a FILL fact at most twice, never twice within 60 min, no silence over
+    15 s in the plan (the old choice: the same line 10 times, every 10 min). (v8.55) the facts said right: no 'met 5
+    times', '(1)', 'with International', and the Wikipedia sentences have their subject"""
     from collections import defaultdict
-    from no_flow_local import fill_rotation as FR
-    import commentary.script_v2 as S
-    old = S.Filler
+    from no_flow_local.no_local import run_no_flow
     run = os.path.join(out, "fill_repeats")
-    argv = sys.argv
-    try:
-        FR.install()
-        sys.argv = ["commentary.no_flow_v2", "--metadata", os.path.join(VT, "metadata", GAME), "--half_lengths",
-                    "2700,3161", "--no_events", "--live", "--continuous", "--llm", "template", "--fill_reuse", "5400",
-                    "--wps", "2.2", "--out_dir", run]
-        runpy.run_module("commentary.no_flow_v2", run_name="__main__", alter_sys=True)
-    finally:
-        S.Filler, sys.argv = old, argv
-    lines = [c for c in json.load(open(os.path.join(run, GAME, "commentary_timeline.json"), encoding="utf-8"))
-             ["comments"] if c["flow"] == "no" and c["code"] == "FILL" and c["topic"] != "clock"]
+    run_no_flow(["--metadata", os.path.join(VT, "metadata", GAME), "--half_lengths", "2700,3161", "--no_events",
+                 "--live", "--continuous", "--llm", "template", "--fill_reuse", "5400", "--wps", "2.1",
+                 "--fill_pause", "0.45", "--out_dir", run])
+    every = json.load(open(os.path.join(run, GAME, "commentary_timeline.json"), encoding="utf-8"))["comments"]
+    lines = [c for c in every if c["flow"] == "no" and c["code"] == "FILL" and c["topic"] != "clock"]
     when = defaultdict(list)
     for c in lines:
         when[c["fact"]].append((c["half"] - 1) * 2700 + c["second"])
@@ -130,8 +123,35 @@ def test_fill_repeats(out):
         spoken = sorted((c["second"], c["est_seconds"]) for c in lines if c["half"] == h)
         gaps = [b[0] - (a[0] + a[1]) for a, b in zip(spoken, spoken[1:])]
         assert max(gaps) < 15, (h, max(gaps))
-    print(f"OK fill repeats: {len(lines)} FILL lines, {len(when)} different facts, at most {most} times each, "
-          f"{near / 60:.0f} min apart at least")
+    text = " ".join(c["text"] for c in every)
+    for bad in (r"have met \d+ times", r"\(\d\)", r"with International\b", r"^Throughout its history",
+                r"^The club was founded"):
+        hit = [c["text"] for c in every if re.search(bad, c["text"])]
+        assert not hit, (bad, hit[:2])
+    assert "In their last 5 meetings" in text and "Throughout St James' Park's history" in text
+    print(f"OK fill repeats + facts: {len(lines)} FILL lines, {len(when)} different facts, at most {most} times each, "
+          f"{near / 60:.0f} min apart at least; no 'met 5 times' / '(1)' / 'International' / subject-less lead")
+
+
+def test_answer_checks():
+    """(v8.55) the two wrong answers of the v8.54 run are rejected, right ones are not"""
+    from commentary.script_v2 import MatchContext
+    from no_flow_local import fact_fix as FF
+    ro = FF.Roster(MatchContext(os.path.join(VT, "metadata", GAME), live=True))
+    fact = ("Jack Colback was born in Newcastle upon Tyne, England. Vurnon Anita was born in Willemstad, Netherlands "
+            "Antilles.")
+    assert ro.wrong_team("Jack Colback, born in Newcastle upon Tyne, plays for Newcastle United. Vurnon Anita, born "
+                         "in Willemstad, represents Chelsea.", fact)
+    assert not ro.wrong_team("Fabricio Coloccini dons number 2 for Newcastle Utd, while Gary Cahill wears number 24 "
+                             "for Chelsea.", "Fabricio Coloccini wears 2 for Newcastle Utd. Gary Cahill wears 24 for "
+                             "Chelsea.")
+    assert not ro.wrong_team("Before joining Chelsea, Jose Mourinho coached Benfica and Porto.",
+                             "Before Chelsea, Jose Mourinho coached Benfica and Porto.")
+    fact = "Chelsea lost 3-1 to Everton away in September 2015. Chelsea lost 2-1 to Crystal Palace at home in August 2015."
+    assert FF.unsupported_count("Chelsea suffered two losses in 2015, including a 3-1 defeat by Everton.", fact)
+    assert not FF.unsupported_count("Chelsea have won two of their last five matches.",
+                                    "Chelsea have won 2 of their last 5 games.")
+    print("OK answer checks: wrong team and counts not in the fact are rejected")
 
 
 if __name__ == "__main__":
@@ -150,6 +170,7 @@ if __name__ == "__main__":
         test_client(a.port)
         test_labels_guard(out)
         test_fill_repeats(out)
+        test_answer_checks()
         test_no_only(out, a.port, a.duration)
         if a.only == "all":
             test_pipeline(out, a.port, a.duration)

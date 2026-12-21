@@ -114,7 +114,7 @@ def write_no_report(a, game, pool_path, data, stats, check, said_lens):
            "(dòng `LIVE leak check` trong `no_local.log`).",
            "- Giọng Qwen3-TTS: tên cầu thủ có đọc rõ không, tốc độ (từ/giây trong LOCAL.md) có gần WPS lịch đọc không.",
            "- Nếu ổn: chạy cả luồng YES + NO (`no_flow_local/runpod_newcastle.sh` / notebook "
-           "`colab_local_newcastle_v8.54.ipynb`)."]
+           "`colab_local_newcastle_v8.55.ipynb`)."]
     with open(os.path.join(a.out, "NO_ONLY.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
     log("NO-only report -> " + os.path.join(a.out, "NO_ONLY.md") + " and no_only_report.json")
@@ -123,6 +123,7 @@ def write_no_report(a, game, pool_path, data, stats, check, said_lens):
 def parser():
     p = RFL.parser()
     p.description = "NO flow alone with local models: Qwen3-4B-Instruct-2507 (text) and Qwen3-TTS (voice)"
+    p.set_defaults(pull_extra=180)  # (v8.55) a part of a half (--duration): lines of the next 3 min may be pulled in
     p.add_argument("--half_lengths", default=None,
                    help="seconds of the two halves, e.g. 2760,2880; default: the length of the videos, else "
                         "<metadata>/half_lengths.txt, else 46 min")
@@ -148,6 +149,7 @@ def main(argv=None):
     a.tts_model = f"local:{a.local_tts}:{a.tts_model_id}:{'instruct' if not a.no_instruct else 'plain'}"
     os.makedirs(a.out, exist_ok=True)
     TPF.make_clips = RFL.local_make_clips
+    TPF.tts_pass = RFL.local_tts_pass
     game = os.path.basename(os.path.normpath(a.metadata))
     if not os.path.exists(os.path.join(a.metadata, "lineups.csv")):
         raise SystemExit(f"no lineups.csv in {a.metadata}: the line-up is needed (published ~1 h before kick-off)")
@@ -159,8 +161,8 @@ def main(argv=None):
     said_lens = [min(x, a.duration) if a.duration else x for x in half_lens]
     if a.duration and not a.tts_end:
         a.tts_end = mmss(a.duration)  # voice only the first --duration s of each half
-    if a.duration and "--llm_end" not in a.no_extra:  # the LLM only where it is heard; the rest stays templates
-        a.no_extra += f" --llm_end {mmss(a.duration)}"
+    if a.duration and "--llm_end" not in a.no_extra:  # the LLM only where it is heard (+ the lines that may be
+        a.no_extra += f" --llm_end {mmss(a.duration + a.pull_extra)}"  # pulled in, v8.55); the rest: templates
     if len(a.halves) == 1 and "--llm_half" not in a.no_extra:
         a.no_extra += f" --llm_half {a.halves[0]}"
     log(f"NO only | {game} | halves {a.halves} of {[mmss(x) for x in half_lens]}"

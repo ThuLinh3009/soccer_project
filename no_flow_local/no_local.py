@@ -1,5 +1,6 @@
 """(v8.51) commentary/no_flow_v2.py with a LOCAL LLM, without changing that file. (v8.54) The FILL facts are
-chosen by no_flow_local/fill_rotation.py (fewer repeats, no silence; --old_filler = the old choice).
+chosen by no_flow_local/fill_rotation.py (fewer repeats, no silence; --old_filler = the old choice). (v8.55) The
+facts are said right and two more checks reject wrong answers (run_no_flow, no_flow_local/fact_fix.py).
 
 no_flow_v2 --llm openrouter makes its client with api.openai_client.OpenRouterChat(read_key("OPENROUTER_API_KEY"),
 min_interval=...) and then only calls client.text(...). Here both names are replaced, in this process only, by the
@@ -13,7 +14,6 @@ usage (the options after -- go to commentary/no_flow_v2.py as they are):
 """
 import json
 import os
-import runpy
 import sys
 from argparse import ArgumentParser
 
@@ -23,6 +23,67 @@ from no_flow_local.llm_local import DEFAULT_URL, HFChat, LocalChat
 
 def value(argv, name, default=None):
     return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else default
+
+
+CLIP_EDGE = 0.15  # s of a clip around its words once cut (voice/tts_v2.py trim keeps 0.05 s at each end)
+
+
+def run_no_flow(rest, old_filler=False):
+    """(v8.55) commentary/no_flow_v2.py main() with `rest` as its options, in this process, with:
+    - the FILL facts of no_flow_local/fill_rotation.py (v8.54: fewer repeats, no silence; v8.55: facts said right,
+      one piece of information once) unless old_filler;
+    - two more checks of every LLM answer (no_flow_local/fact_fix.py): a player or coach put with the other team,
+      a count the fact does not give. A rejected answer is replaced by the fact itself, as for the old checks.
+    The old file is imported and its functions replaced here only (oldmain.args_of reads its options)."""
+    from collections import Counter
+    from commentary import no_flow_v2 as NF
+    from commentary import script_v2 as S
+    from commentary.script_v2 import MatchContext
+    from no_flow_local import fact_fix as FF
+    from no_flow_local.oldmain import args_of
+    saved = (S.Filler, NF.build_schedule, NF.fill_continuous, NF.check)
+    timing = (S.speech_len, NF.speech_len, S.LEAD)
+    # (v8.55) a line lasts its words / --wps: script_v2 adds 1 s to every line (speech_len) and keeps 0.5 s at each end
+    # of a slot (LEAD) for the delay of an API voice. The local clips are cut at both ends (0.05 s kept): with that
+    # second the schedule ran ~6 min early per half and voice/tts_v2.py spread it as silences
+    S.LEAD = CLIP_EDGE
+
+    def speech_len(text):
+        return CLIP_EDGE + S.word_count(text) / S.WORDS_PER_SECOND
+
+    S.speech_len = NF.speech_len = speech_len
+    filler = None
+    if not old_filler:
+        from no_flow_local.fill_rotation import install
+        filler = install(NF)
+        filler.last = None
+        print(f"[{VERSION}] FILL facts: no_flow_local/fill_rotation.py (a fact comes back only after --fill_reuse "
+              f"{value(rest, '--fill_reuse', '1500')} s or when every fact has been said)")
+    args = args_of(NF, rest)
+    roster = FF.Roster(MatchContext(args.metadata, live=args.live))
+    new_reasons = Counter()
+
+    def check(answer, message, fact, phase, budget=None, names=None, live=False):
+        why = saved[3](answer, message, fact, phase, budget, names, live=live)
+        if not why and answer:
+            why = roster.wrong_team(answer, fact) or FF.unsupported_count(answer, fact)
+            if why:
+                new_reasons[why.split(" (")[0].split(" '")[0]] += 1
+        return why
+
+    NF.check = check
+    try:
+        NF.main(args)
+    finally:
+        S.Filler, NF.build_schedule, NF.fill_continuous, NF.check = saved
+        S.speech_len, NF.speech_len, S.LEAD = timing
+        if filler is not None and filler.last is not None:
+            print(f"[{VERSION}] FILL facts: {filler.last.ways} (rotation = the old turn of topics, new_fact = a fact "
+                  f"never said, oldest_again = every fact said: the one said longest ago)")
+            print(f"[{VERSION}] facts fixed: {filler.last.fixes} (wording = 'met 5 times', '(1)', 'International'; "
+                  f"subject_added = a Wikipedia sentence given its subject; not_said = no subject to give it)")
+        print(f"[{VERSION}] answers rejected by the v8.55 checks: {dict(new_reasons) or 'none'}")
+    return filler
 
 
 def main():
@@ -53,27 +114,9 @@ def main():
     print(f"[{VERSION}] NO flow with a LOCAL LLM: {value(rest, '--openai_model')} ({a.llm_backend}"
           f"{' ' + a.llm_url if a.llm_backend == 'vllm' else ''}); the 'OpenRouter' lines below are this local model")
 
-    filler = None
-    if not a.old_filler:  # (v8.54) no_flow_local/fill_rotation.py: fewer repeats, no silence
-        from no_flow_local.fill_rotation import install
-        filler = install()
-        made = []
-        init = filler.__init__
-
-        def keep(self, *args, **kw):
-            init(self, *args, **kw)
-            made.append(self)
-        filler.__init__ = keep
-        print(f"[{VERSION}] FILL facts: no_flow_local/fill_rotation.py (a fact comes back only after --fill_reuse "
-              f"{value(rest, '--fill_reuse', '1500')} s or when every fact has been said)")
-
-    sys.argv = ["commentary.no_flow_v2"] + rest
     try:
-        runpy.run_module("commentary.no_flow_v2", run_name="__main__", alter_sys=True)
+        run_no_flow(rest, old_filler=a.old_filler)
     finally:
-        if filler and made:
-            print(f"[{VERSION}] FILL facts: {made[0].ways} (rotation = the old turn of topics, new_fact = a fact "
-                  f"never said, oldest_again = every fact said: the one said longest ago)")
         if client.calls:
             print(f"[{VERSION}] local LLM: {client.calls} answers, {client.seconds / client.calls:.2f} s each, "
                   f"{client.seconds / 60:.1f} min in all")

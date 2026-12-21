@@ -116,8 +116,12 @@ def local_run_no(a, half_lens, out_no):
             "--out_dir", out_no, "--fill_reuse", str(a.no_fill_reuse)]
     if "--wps" not in a.no_extra.split():  # (v8.54) the pace of the voice, measured: Ryan 2.17 words/s
         rest += ["--wps", str(a.no_wps)]
+    if "--fill_pause" not in a.no_extra.split():  # (v8.55) the pool planned with the pause the voice keeps
+        rest += ["--fill_pause", str(a.tts_pause)]
     if a.fill_llm:
         rest += ["--fill_llm"]
+    if a.duration and "--llm_end" not in a.no_extra.split():  # (v8.55) the LLM writes only the part that is
+        rest += ["--llm_end", f"{int(a.duration) // 60:02d}:{int(a.duration) % 60:02d}"]  # planned; the rest: templates
     rest += a.no_extra.split()
     backend = "hf" if a.llm_backend == "hf" else "vllm"
     cmd = [a.python, "-m", "no_flow_local.no_local", "--llm_backend", backend, "--llm_url", a.llm_url,
@@ -216,6 +220,51 @@ def local_make_clips(items, a):
 
 # ------------------------------------------------------------------ main
 
+def local_tts_pass(a, timeline_path, video_name, video):
+    """(v8.55) pipeline/test_pipeline_fill.tts_pass with shorter silences: the clips are made first (also those of
+    the lines planned up to --pull_extra s after the said part, which may be pulled in), the lines are packed on the
+    real length of their clips (no_flow_local/repack.py), then placed by voice/tts_v2.py through
+    no_flow_local/tts_place.py (--tts_pause s between two lines, no rounding up to the whole second, --tts_spread)"""
+    from argparse import Namespace
+    from no_flow_local import repack as RP
+    from voice import tts_v2 as T
+    wide = Namespace(**vars(a))
+    t1 = T.clock(a.tts_end)
+    if t1 is not None and a.pull_extra:
+        wide.tts_end = f"{int(t1 + a.pull_extra) // 60:02d}:{int(t1 + a.pull_extra) % 60:02d}"
+    items = TPF.voice_lines(timeline_path, wide)
+    TPF.make_clips(items, a)
+    out_dir = os.path.join(a.out, "video")
+    os.makedirs(out_dir, exist_ok=True)
+    ends = {h: t1 for h in a.halves} if t1 is not None else None
+    placed, stats = RP.repack(timeline_path, os.path.join(out_dir, "placed_timeline.json"), items, a, ends)
+    STATS.setdefault("repack", []).append(stats)
+    log("voice: lines packed on the real length of their clips: " + " | ".join(
+        f"half {h}: {s['moved']} moved, {s['pulled_in']} pulled in, {s['not_said_no_room']} without room"
+        for h, s in stats.items()))
+    cmd = [a.python, "-m", "no_flow_local.tts_place", "--timeline", placed, "--engine", TPF.api_engine(a),
+           "--openai_model", a.tts_model, "--openai_voice_yes", a.voice_yes, "--openai_voice_no", a.voice_no,
+           "--out_dir", out_dir, "--openai_style_no", TPF.set_style(a), "--max_late", str(a.max_late),
+           "--max_late_fill", str(a.max_late_fill), "--original_volume", str(a.original_volume),
+           "--pause", str(a.tts_pause), "--spread", str(a.tts_spread), "--halves", *map(str, a.halves)]
+    if video and a.video_dir and video_name:
+        cmd += ["--video_dir", a.video_dir, "--video_name", video_name]
+    if a.tts_start:
+        cmd += ["--start", a.tts_start]
+    if a.tts_end:
+        cmd += ["--end", a.tts_end]
+    log("voice: no_flow_local.tts_place (voice/tts_v2.py) ... " + ("(with video)" if video else "(audio only)"))
+    r = subprocess.run(cmd, cwd=TP.REPO, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    keep = [ln for ln in r.stdout.splitlines() if not ln.startswith("  ")]
+    log("\n".join("  " + ln for ln in keep[-15:]))
+    with open(os.path.join(out_dir, "tts.log"), "w", encoding="utf-8") as f:
+        f.write(r.stdout + r.stderr)
+    if r.returncode:
+        log(r.stderr[-3000:])
+        raise SystemExit("voice failed (see above, and video/tts.log)")
+    return json.load(open(os.path.join(out_dir, "audio_timeline.json"), encoding="utf-8"))
+
+
 def local_report(a, t_start):
     st = STATS["tts"]
     rep = {"version": VERSION, "game": os.path.basename(os.path.normpath(a.metadata)),
@@ -242,10 +291,14 @@ def local_report(a, t_start):
           f"- Giọng: `{v['model']}` ({v['backend']}), giọng {v['voices'][0]} / {v['voices'][1]}, "
           f"lệnh phong cách {'có' if v['instruct'] else 'không'}: {v['clips_made']} clip mới, {v['failed']} lỗi, "
           f"{v['words_per_s']} từ/giây, x{v['x_real_time']} thời gian thực, {v['minutes']} phút",
-          f"- Lịch đọc giả định {a.wps_yes} / {a.wps_no} từ/giây (YES / NO). Nếu tốc độ thật khác nhiều, chạy lại "
-          f"với WPS=<số đo được> (chỉ bước xếp lịch + giọng; clip đã làm được dùng lại).", "",
+          f"- Lịch đọc giả định {a.wps_yes} từ/giây (YES), {a.no_wps} từ/giây (kho câu NO); nghỉ {a.tts_pause} s giữa "
+          f"hai câu. Nếu tốc độ thật khác nhiều, chạy lại với WPS=<số đo được> (chỉ bước xếp lịch + giọng; clip đã "
+          f"làm được dùng lại).",
+          "- Xếp lại theo độ dài thật của clip (v8.55): " + (" | ".join(
+              f"hiệp {h}: {s['moved']} câu dời, {s['pulled_in']} câu kéo vào, {s['not_said_no_room']} câu không còn chỗ"
+              for h, s in (STATS.get("repack") or [{}])[-1].items()) or "-"), "",
           "Chấm với nhãn (trên PC hoặc ô cuối của notebook): `python -m evaluation.eval_sn_match --metadata ... "
-          "--labels_dir ... --fill <out> --label local-v8.51`"]
+          f"--labels_dir ... --fill <out> --label {VERSION}`"]
     with open(os.path.join(a.out, "LOCAL.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
     log("local report -> " + os.path.join(a.out, "local_report.json") + " and LOCAL.md")
@@ -272,14 +325,26 @@ def parser():
     g.add_argument("--no_fill_reuse", type=float, default=5400,
                    help="(v8.54) NO pool: a FILL fact is said again only this many seconds of match later (90 min: "
                         "once per match while new facts are left; the old 600 repeated small topics every 10 min)")
-    g.add_argument("--no_wps", type=float, default=2.2,
+    g.add_argument("--no_wps", type=float, default=2.1,
                    help="(v8.54) NO pool: words per second of the voice for the schedule (Qwen3-TTS Ryan measured "
                         "2.17; the old 2.6 made lines too long: sped up, up to 10 s late). WPS= overrides it")
+    g.add_argument("--tts_pause", type=float, default=0.45,
+                   help="(v8.55) s of silence between two lines (voice/tts_v2.py: 0.2 s + up to the next whole "
+                        "second + up to 2 s spread: 1.65 s on average in the v8.54 run); also the pause of the NO pool")
+    g.add_argument("--tts_spread", type=float, default=0.3,
+                   help="(v8.55) at most this many s more per pause when a run of lines ends early (tts_v2: 2.0)")
+    g.add_argument("--pull_extra", type=float, default=120,
+                   help="(v8.55) with --duration (a part of each half): the schedule is made for --duration + this "
+                        "many s, the voice stops at --duration, and the no lines planned after it may be pulled in "
+                        "(no silence at the end of the part). Also with --tts_end")
     g.add_argument("--old_filler", action="store_true",
                    help="(v8.54) the old choice of the FILL facts (equal turns of topics: small topics repeat)")
     g.add_argument("--no_fill_llm", dest="fill_llm", action="store_false",
                    help="the FILL lines stay templates (default here: the local LLM writes them too, it costs nothing)")
-    p.set_defaults(voice_yes="Ryan", fill_llm=True)
+    # (v8.55) Qwen3-TTS Ryan says 2.08-2.17 words/s; no silence: a no line after 3 s without speech (was 8 s), 0.6 s
+    # after the yes flow (was 1 s), the real-audio silences over 2.5 s filled (was 15 s); a fact once per match
+    p.set_defaults(voice_yes="Ryan", fill_llm=True, wps_yes=2.1, wps_no=2.1, max_quiet=3.0, gap_after_yes=0.6,
+                   max_gap=2.5, gap_wait=0.45, fill_reuse=5400)
     return p
 
 
@@ -299,9 +364,13 @@ def main(argv=None):
     # the old pipeline's voice path with every clip made here: engine name "openai" only names the cache files
     a.tts = "none" if a.local_tts == "none" else "openai"
     a.tts_model = f"local:{a.local_tts}:{a.tts_model_id}:{'instruct' if not a.no_instruct else 'plain'}"
+    if a.duration and a.pull_extra:  # (v8.55) plan past the part that is said, say only the part
+        a.tts_end = a.tts_end or f"{int(a.duration) // 60:02d}:{int(a.duration) % 60:02d}"
+        a.duration += a.pull_extra
     os.makedirs(a.out, exist_ok=True)
     TP.run_no = local_run_no
     TPF.make_clips = local_make_clips
+    TPF.tts_pass = local_tts_pass
     log(f"YES {a.yes_vtt_dir} | NO {a.llm_model} ({a.llm_backend}) | voice {a.local_tts} {a.tts_model_id} "
         f"({a.voice_yes}/{a.voice_no}) | out {a.out}")
     try:

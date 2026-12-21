@@ -23,7 +23,7 @@ Không cần key nào. Lần đầu tải từ HuggingFace: SoccerNarrate-7B 16,
 
 | | Colab L4 | RunPod L40S |
 |---|---|---|
-| File | `no_flow_local/notebooks/colab_local_newcastle_v8.54.ipynb` | `no_flow_local/runpod_newcastle.sh` |
+| File | `no_flow_local/notebooks/colab_local_newcastle_v8.55.ipynb` | `no_flow_local/runpod_newcastle.sh` |
 | Lõi chung | `no_flow_local/run_local.sh` → `python -m no_flow_local.run_fill_local` | như bên trái |
 | GPU | L4 24 GB: vLLM dùng 80% GPU, giọng làm 8 câu một lượt | L40S 48 GB: vLLM 85%, giọng 16 câu một lượt |
 | Dữ liệu | Google Drive `MyDrive/soccer_project/video_test/...` (notebook chép sang ổ Colab, không chép nhãn) | `/workspace/data/...` (chép từ PC bằng scp / runpodctl) |
@@ -38,7 +38,9 @@ Không cần key nào. Lần đầu tải từ HuggingFace: SoccerNarrate-7B 16,
    - `england_epl/2015-2016/<trận>/1_720p.mkv`, `2_720p.mkv`.
 3. Mở notebook trên Colab, Runtime → **L4 GPU**, chạy lần lượt cell 1 → 7. Cell 3 chạy SoccerNarrate, cell 4 chạy
    NO + giọng.
-4. Lần đầu nên thử ngắn ở cell 1: `HALVES = [1]`, `DURATION = 600` (10 phút đầu). Cả trận trên L4 mất nhiều giờ
+4. Notebook v8.55 mặc định thử ngắn: `HALVES = [1]`, `DURATION = 600` (10 phút đầu). Đầu ra là video có lời bình
+   `video/1_demo.mp4` (cả trận: `match_commentary.mp4`). `YES_FROM` = thư mục có sẵn `.vtt` của SoccerNarrate để
+   khỏi chạy lại phần YES. Cả trận trên L4 mất nhiều giờ
    (cần Colab Pro); cả trận nên chạy trên RunPod L40S.
 5. Mất kết nối giữa chừng: `.vtt` được ghi thẳng lên Drive, đặt `RESUME = True` rồi chạy lại từ cell 1.
 

@@ -3,6 +3,39 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.55 (2026-12-21)
+**`no_flow_local/`: ít khoảng lặng hơn, lời NO đúng hơn, và chạy cả YES + NO ra video trên Colab L4.** Bản v8.54 (10 phút đầu) có khoảng nghỉ trung bình 1,65 s giữa hai câu (dài nhất 3,9 s), 4/57 câu sai sự thật. Phần tiếng thừa của Qwen3-TTS ("ah ah ah", "uh") chưa sửa trong bản này.
+
+- **Khoảng lặng: nguyên nhân** (trong code cũ, không sửa, chỉ vá lúc chạy):
+  - `script_v2.speech_len` cộng thêm 1 s cho mỗi câu, nên clip thật ngắn hơn lịch khoảng 1 s. Lịch đi trước khoảng 6 phút mỗi hiệp, `tts_v2` phải chờ hoặc giãn câu.
+  - `tts_v2` cho câu sau bắt đầu ở giây chẵn kế tiếp (thêm 0-1 s mỗi lần), cộng `--spread` tới 2 s.
+  - Lịch giả định 2,45 từ/giây, giọng Ryan đo được 2,08-2,17.
+- **Khoảng lặng: sửa**
+  - `no_local.py`: độ dài câu = 0,15 + số từ / WPS (bỏ 1 s thừa); WPS mặc định 2,1 cho cả YES và NO.
+  - `tts_place.py` (mới): chạy `voice/tts_v2.py` với khoảng nghỉ làm tròn 0,05 s; `--tts_pause` 0,45 s (`TTS_PAUSE=`), `--tts_spread` 0,3 s.
+  - `repack.py` (mới): sau khi có clip, câu NO được xếp lại sát nhau theo độ dài thật của clip. Câu YES, câu gọi sự kiện, câu bắt buộc giữ đúng thời điểm. Không chen câu NO ngay sau bàn thắng.
+  - Chạy một đoạn (`DURATION`): lịch được làm dài thêm `--pull_extra` (YES + NO: 120 s, chỉ NO: 180 s), giọng dừng ở `DURATION`; câu NO phía sau được kéo vào, nên cuối đoạn không im.
+  - `max_quiet` 3 s, `gap_after_yes` 0,6 s, `max_gap` 2,5 s (bản cũ: 8 s, 1 s, 15 s).
+- **Độ chính xác của lời NO** (`fact_fix.py`, mới):
+  - Sửa cách nói sai trong dữ liệu: "These two sides have met 5 times" → "In their last 5 meetings", bỏ "(1)", "with International" → "with his national team".
+  - Câu mở đầu thiếu chủ ngữ ("Throughout its history…") được thêm chủ ngữ; không thêm được thì không nói.
+  - Câu LLM bị loại khi gán cầu thủ sang đội khác (vd Anita "represents Chelsea") hoặc có số liệu không có trong fact (vd "two losses in 2015").
+  - Không nói lại cùng một số liệu (khán giả, bảng xếp hạng) đã có trong câu mở đầu.
+- **YES + NO ra video** (`notebooks/colab_local_newcastle_v8.55.ipynb`, Colab L4):
+  - SoccerNarrate viết chữ (YES) → Qwen3-4B viết câu NO → Qwen3-TTS đọc cả hai → ghép vào video 720p.
+  - Mặc định thử 10 phút đầu hiệp 1 (`video/1_demo.mp4`); cả trận: `HALVES = [1, 2]`, `DURATION = 0` (`match_commentary.mp4`).
+  - `YES_FROM`: dùng lại `.vtt` SoccerNarrate có sẵn. Kết quả trên Drive: `video_test/output_local_v8.55/`.
+  - Khi chạy một đoạn, LLM chỉ viết câu NO của phần được đọc (trước đây viết cả trận).
+- Notebook chỉ NO: `colab_local_newcastle_no_v8.55.ipynb`, có `TTS_PAUSE`, Drive `output_no_local_v8.55/`.
+- `LOCAL.md`: ghi đúng tốc độ lịch của kho câu NO và số câu được xếp lại.
+- **Đã test trên PC:**
+  - Giả lập xếp clip với tốc độ thật đo từ 53 clip của v8.54, cả trận: nghỉ trung bình 0,50 s giữa hai câu (v8.54: 1,75 s), 0 câu trễ quá 5 s; 834 câu, 808 fact khác nhau, mỗi fact nhiều nhất 2 lần.
+  - Template cả trận: khoảng lặng dài nhất 2,6 s (hiệp 1) / 2,8 s (hiệp 2).
+  - Kiểm tra mới trên 113 câu LLM thật của v8.53 + v8.54: loại đúng 2 câu sai (Anita / Chelsea, "two losses"), không loại nhầm câu nào.
+  - `python -m no_flow_local.tests.test_local`: ALL OK.
+  - YES + NO giả lập 5 phút: câu cuối kết thúc ở 295 s / 300 s.
+  - Còn khoảng nghỉ 3-5 s trước một số câu YES (câu YES phải đúng thời điểm) và 10 s đầu video (câu chào ở giây 10).
+
 ## v8.54 (2026-12-21)
 **`no_flow_local/`: luồng NO bớt lặp câu, vẫn không có khoảng lặng.** Lần chạy 10 phút (v8.53) cho thấy cả trận có 623 câu nhưng chỉ 370 fact khác nhau. Câu "The 2015–16 Premier League is the 24th season…" và "We're at St. James' Park…" mỗi câu bị đọc 10 lần.
 
