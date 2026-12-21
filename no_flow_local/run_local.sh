@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # (v8.51) YES + NO with LOCAL models, one match, on a Linux GPU (Colab L4 or RunPod L40S). Shared by
-# no_flow_local/runpod_newcastle.sh and the Colab notebook no_flow_local/notebooks/colab_local_newcastle_v8.55.ipynb.
+# no_flow_local/runpod_newcastle.sh and the Colab notebook no_flow_local/notebooks/colab_local_newcastle_v8.56.ipynb.
 #
 #   YES   SoccerNarrate-7B on the video of both halves, FROM SCRATCH (scripts/fpt_yes_run.sh -> $YES_DIR/{1,2}_720p.vtt;
 #         a half already finished in $YES_DIR is kept, a half stopped in the middle goes on). It ends before the NO

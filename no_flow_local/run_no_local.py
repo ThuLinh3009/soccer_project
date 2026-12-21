@@ -114,7 +114,7 @@ def write_no_report(a, game, pool_path, data, stats, check, said_lens):
            "(dòng `LIVE leak check` trong `no_local.log`).",
            "- Giọng Qwen3-TTS: tên cầu thủ có đọc rõ không, tốc độ (từ/giây trong LOCAL.md) có gần WPS lịch đọc không.",
            "- Nếu ổn: chạy cả luồng YES + NO (`no_flow_local/runpod_newcastle.sh` / notebook "
-           "`colab_local_newcastle_v8.55.ipynb`)."]
+           "`colab_local_newcastle_v8.56.ipynb`)."]
     with open(os.path.join(a.out, "NO_ONLY.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
     log("NO-only report -> " + os.path.join(a.out, "NO_ONLY.md") + " and no_only_report.json")

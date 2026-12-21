@@ -3,6 +3,62 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.56 (2026-12-21)
+**`no_flow_local/`: sự kiện YES phải đúng, lời NO phải đúng, NO lấp nền và khoảng trống.** Phân việc: luồng YES bình luận sự kiện, luồng NO lấp câu nền của YES (khi câu nền sai) và các khoảng im lặng.
+
+- **Sự kiện YES** (`event_fix.py`, mới; `yes_flow/event_lines.py` không sửa). Trong 10 phút v8.55, cả hai tiếng gọi P1 người xem nghe đều sai:
+  - Một câu chỉ là câu sự kiện khi từ sự kiện nói về việc đang xảy ra. Câu không phải sự kiện trở thành câu nền, được kiểm tra như mọi câu nền khác. Các trường hợp bị loại:
+    - "goal" nghĩa là mục tiêu ("their goal is to win this match" → trước đây gọi "Goal!");
+    - phạt đền nói chung ("many penalty shots" → trước đây gọi "Penalty!");
+    - cú sút chưa xảy ra ("is going to shoot");
+    - "penalty area" bị cắt ngang giữa hai giây.
+  - Thử trên 25 hiệp SoccerNarrate của 13 trận khác (`outputs/modal_dl/full`): 20/40 lần gọi phạt đền là "penalty area" bị cắt đôi, đã loại. Bàn thắng 113 → 112, cú sút 216 → 213. Đã đọc từng câu bị loại: đều không phải sự kiện lúc đó.
+  - Cầu thủ dự bị (theo đội hình trước trận) chưa vào sân cho tới khi nghe thấy câu thay người có tên anh ta:
+    - câu nền nhắc tới anh ta → câu NO thay ("Ball recovered by Willian" ở phút 2);
+    - câu sự kiện nhắc tới anh ta → tên đổi thành "the player".
+- **Lời NO** (`fact_fix.py`, `no_local.py`): câu LLM viết bị loại (dùng câu template đúng) khi:
+  - nói về đội kia khi fact chỉ nói một đội ("Newcastle United were founded in 1905", thật ra là Chelsea);
+  - có tên riêng không có trong fact, trong prompt hay dữ liệu trước trận.
+
+  Trên 92 câu LLM thật của v8.53 + v8.54, các kiểm tra loại 3 câu, cả 3 đều sai (Anita "plays for Chelsea" ×2, "two losses"); không loại nhầm câu nào.
+  Câu "Newcastle United were founded in 1905" của v8.53 không bị bắt ở đây, vì fact cũ chỉ ghi "the club". Từ v8.55, fact có chủ ngữ ("Founded in 1905, Chelsea have…"), nên câu này bị loại (có test).
+- **Khoảng lặng** (`repack.py`): lần chạy v8.55 trên Colab L4 (10 phút đầu hiệp 1) có khoảng lặng dài nhất 68,4 s; tỉ lệ có lời chỉ 58,3%.
+- **Khoảng lặng: nguyên nhân:**
+  - Luật của bộ xếp lịch live: trong 20 s sau một sự kiện YES P1-P3, câu NO dài tối đa 6 s.
+  - Khi không câu NO nào đủ ngắn, `repack` bỏ qua cả khoảng trống tới câu YES kế tiếp. Ví dụ sau câu "Could have been a foul" (07:34), cả 60 s không có lời.
+  - Bản test YES + NO trên PC (giọng giả 2,6 từ/giây, câu ngắn hơn) không gặp lỗi này.
+- **Khoảng lặng: sửa:**
+  - Luồng YES nói các sự kiện; luồng NO chỉ lấp phần nền giữa chúng. Câu YES giữ đúng thời điểm.
+  - Câu NO được đặt vào mọi khoảng trống mà nó vừa trước câu YES kế tiếp. Vì vậy nó không bao giờ đè lên lời bình sự kiện.
+  - Bỏ giới hạn "6 s trong 20 s sau sự kiện" ở bước xếp lại. Vẫn giữ 8 s không có câu NO sau tiếng gọi "Goal!" / sự kiện P1.
+  - Đầu video không còn im 10 s:
+    - câu chào (A1-A3 ở hiệp 1, D1 "The second half is under way" ở hiệp 2) bắt đầu 0,3 s sau đầu hiệp;
+    - trước đây lịch đặt câu chào ở giây 5, rồi bị một câu FILL đọc trước đẩy sang giây 10; câu FILL đó lại bị bỏ khi xếp lại.
+  - Câu FILL bị lịch cắt dở vì sự kiện ("Ayoze Perez", "Chelsea, based in Fulham, London,") được đọc trọn ở chỗ trống khác, hoặc không đọc. Không còn mẩu câu đứng một mình (v8.55: 7 câu NO nghe dở dang).
+- **Đã test trên PC:**
+  - Xếp lại timeline thật của lần chạy v8.55 với clip giả theo tốc độ đo được (2,25 từ/giây):
+    - khoảng lặng dài nhất 59,5 s → 4,0 s;
+    - tỉ lệ có lời 62% → 87%;
+    - câu chào bắt đầu ở 0,3 s.
+  - Với 2,0 và 2,5 từ/giây: dài nhất 5,5 s và 4,5 s. Các khoảng 3-5 s còn lại đều ngay trước một câu YES: không câu NO nào đủ ngắn.
+  - `python -m no_flow_local.tests.test_local`: ALL OK, có test mới `test_event_fix`.
+- `LOCAL.md` ghi số câu sự kiện bị bỏ, tên dự bị được thay, câu nền nhắc cầu thủ dự bị.
+- **Giới hạn:** bắt được bao nhiêu sự kiện (recall 12,5% ở v8.55) là giới hạn của SoccerNarrate. Model gần như không nói ném biên / bóng ra ngoài (14 trên 24 sự kiện của 10 phút đầu). Bản này làm sự kiện được nói ra đúng hơn, nhưng không bắt thêm sự kiện.
+- **Notebook mới `colab_local_newcastle_half_v8.56.ipynb`: video có lời bình của cả 1 hiệp** (`HALF = 1` hoặc `2`).
+  - Đầu ra: `video/1_commentary.mp4`; trên Drive: `output_local_half_v8.56/`.
+  - Mặc định dùng lại chữ SoccerNarrate 10 phút đầu của lần chạy v8.55 (`YES_FROM`); SoccerNarrate viết tiếp từ phút 10.
+- `run_fill_local.py`:
+  - chạy một hiệp thì LLM chỉ viết câu NO cho hiệp đó (`--llm_half`); hiệp kia dùng template;
+  - kho câu NO chỉ được dùng lại khi làm cùng cách (`no/made_with_fill.json`). Kho của lần 10 phút, hay của lần một hiệp, được viết lại khi chạy cả hiệp hoặc cả trận.
+- Notebook YES + NO (bản 10 phút và bản cả hiệp): cell 4 chép kho câu NO + clip giọng lên Drive 10 phút một lần. Máy ảo bị xoá thì `RESUME = True` chạy tiếp, không làm lại.
+- Đã chạy thử cả hiệp 1 trên PC (LLM giả, giọng giả 2,25 từ/giây, chữ SoccerNarrate của v8.47):
+  - 465 câu, câu đầu ở 0,3 s, câu cuối kết thúc ở 2698 s / 2700 s;
+  - khoảng lặng dài nhất 7,9 s; LLM viết 385 câu cho hiệp 1, 0 câu cho hiệp 2.
+- Notebook: `colab_local_newcastle_v8.56.ipynb` (10 phút), `colab_local_newcastle_half_v8.56.ipynb` (cả hiệp), `colab_local_newcastle_no_v8.56.ipynb` (chỉ NO); Drive `output_local_v8.56/`, `output_local_half_v8.56/`, `output_no_local_v8.56/`.
+- **Chưa sửa:**
+  - Hai tông giọng của Qwen3-TTS.
+  - Tiếng thừa ("ah ah ah").
+
 ## v8.55 (2026-12-21)
 **`no_flow_local/`: ít khoảng lặng hơn, lời NO đúng hơn, và chạy cả YES + NO ra video trên Colab L4.** Bản v8.54 (10 phút đầu) có khoảng nghỉ trung bình 1,65 s giữa hai câu (dài nhất 3,9 s), 4/57 câu sai sự thật. Phần tiếng thừa của Qwen3-TTS ("ah ah ah", "uh") chưa sửa trong bản này.
 

@@ -16,6 +16,7 @@ Found in the v8.53 / v8.54 runs (Newcastle Utd 2-2 Chelsea), all in this file:
   is said once, not once per source.
 """
 import re
+import unicodedata
 
 NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
              "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
@@ -86,6 +87,12 @@ class Roster:
         self.person = {w: next(iter(t)) for w, t in words.items() if len(t) == 1}
         self.person_re = re.compile(r"\b(" + "|".join(sorted(map(re.escape, self.person), key=len, reverse=True))
                                     + r")\b") if self.person else None
+        self.name_words = {plain(w) for r in list(ctx.lineups) + list(ctx.staff)
+                           for w in re.findall(r"[\w'’-]+", f"{r.get('name', '')} {r.get('short_name', '')}")}
+        info = getattr(ctx, "info", {}) or {}  # pre-kickoff fields only: the venue, city, referee, coaches, teams
+        self.name_words |= {plain(w) for k in ("competition", "stadium", "city", "country", "referee", "home_team",
+                                               "away_team", "home_head_coach", "away_head_coach")
+                            for w in re.findall(r"[\w'’-]+", str(info.get(k) or ""))}
         self.kind = {}
         for r in list(ctx.lineups) + list(ctx.staff):
             self.kind[r.get("name", "")] = "person"
@@ -113,6 +120,19 @@ class Roster:
             return f"wrong team ({word} of {own} said with {t})"
         return None
 
+    def other_club(self, answer, fact):
+        """(v8.56) the fact names one team only, the answer names the other one and not it: 'Founded in 1905,
+        Chelsea have...' said as 'Newcastle United were founded in 1905' (v8.53 run)"""
+        in_fact = {t for t, rx in self.team_res.items() if rx.search(fact)}
+        in_answer = {t for t, rx in self.team_res.items() if rx.search(answer)}
+        if len(in_fact) == 1 and in_answer and not in_answer & in_fact:
+            return f"other team ({sorted(in_answer)[0]} instead of {next(iter(in_fact))})"
+        return None
+
+    def allowed_words(self):
+        return {plain(w) for names in self.teams.values() for n in names for w in re.findall(r"[\w'’-]+", n)} \
+            | self.name_words
+
     def subject_kind(self, subject):
         if subject in self.kind:
             return self.kind[subject]
@@ -126,6 +146,29 @@ class Roster:
             return bool(self.team_res[team].search(text)) or subject in text
         words = [w for w in re.findall(r"[\w'’]+", subject) if len(w) >= 4 and w.lower() not in ("league", "park")]
         return any(re.search(rf"\b{re.escape(w)}\b", text) for w in words) or subject in text
+
+
+def plain(word):
+    return unicodedata.normalize("NFKD", word).encode("ascii", "ignore").decode().lower()
+
+
+COMMON_NAMES = {"i", "premier", "league", "english", "uefa", "fifa", "fc", "afc"}
+
+
+def unsupported_names(answer, allowed_text, extra=()):
+    """(v8.56) a name (capitalised word, not the first of a sentence) of the answer that is in neither the fact nor
+    the prompt (allowed_text) nor the team names: the LLM added it ('Lisbon Technical University' when the fact says
+    'Technical University of Lisbon' passes: same words)"""
+    allowed = {plain(w) for w in re.findall(r"[\w'’-]+", allowed_text)} | set(extra) | COMMON_NAMES
+    for sent in re.split(r"(?<=[.!?;:—])\s+", answer):
+        for i, tok in enumerate(re.findall(r"[\w'’-]+", sent)):
+            if i == 0 or not tok[:1].isupper():
+                continue
+            w = plain(re.sub(r"['’]s$", "", tok))
+            if w in allowed or all(p in allowed for p in re.split(r"[-']", w) if p):
+                continue
+            return f"name not in the fact '{tok}'"
+    return None
 
 
 def unsupported_count(answer, fact):

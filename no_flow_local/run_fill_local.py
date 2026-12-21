@@ -107,10 +107,6 @@ def local_run_no(a, half_lens, out_no):
     """Replaces pipeline.test_pipeline.run_no: the same pool, written by the local LLM."""
     game = os.path.basename(os.path.normpath(a.metadata))
     pool = os.path.join(out_no, game, "commentary_timeline.json")
-    if os.path.exists(pool) and not a.overwrite:
-        log(f"NO flow: pool already made -> {pool}")
-        STATS["llm"]["reused_pool"] = True
-        return pool
     rest = ["--metadata", a.metadata, "--half_lengths", ",".join(str(int(x)) for x in half_lens), "--no_events",
             "--live", "--continuous", "--llm", "openrouter", "--openai_model", a.llm_model, "--rpm", "0",
             "--out_dir", out_no, "--fill_reuse", str(a.no_fill_reuse)]
@@ -122,7 +118,21 @@ def local_run_no(a, half_lens, out_no):
         rest += ["--fill_llm"]
     if a.duration and "--llm_end" not in a.no_extra.split():  # (v8.55) the LLM writes only the part that is
         rest += ["--llm_end", f"{int(a.duration) // 60:02d}:{int(a.duration) % 60:02d}"]  # planned; the rest: templates
+    if len(a.halves) == 1 and "--llm_half" not in a.no_extra.split():  # (v8.56) one half said: the LLM writes
+        rest += ["--llm_half", str(a.halves[0])]                         # that half, the other one: templates
     rest += a.no_extra.split()
+    # (v8.56) the pool is used again only if it was made the same way (a 10-min run has templates after 12:00, a
+    # one-half run templates in the other half): else it is written again
+    made = {"no_args": [x for x in rest if x != out_no], "llm_model": a.llm_model, "old_filler": a.old_filler,
+            "version": VERSION}
+    mark = os.path.join(out_no, "made_with_fill.json")
+    if os.path.exists(pool) and not a.overwrite:
+        old = json.load(open(mark, encoding="utf-8")) if os.path.exists(mark) else None
+        if old == made:
+            log(f"NO flow: pool already made -> {pool}")
+            STATS["llm"]["reused_pool"] = True
+            return pool
+        log(f"NO flow: the pool was made another way ({'no record' if old is None else 'other options'}): written again")
     backend = "hf" if a.llm_backend == "hf" else "vllm"
     cmd = [a.python, "-m", "no_flow_local.no_local", "--llm_backend", backend, "--llm_url", a.llm_url,
            "--llm_seed", str(a.llm_seed)] + (["--old_filler"] if a.old_filler else []) + ["--"] + rest
@@ -146,6 +156,8 @@ def local_run_no(a, half_lens, out_no):
         log("NO flow output:\n" + "\n".join("    " + ln for ln in tail[-14:]))
         if code or not os.path.exists(pool):
             raise SystemExit(f"NO flow failed (exit code {code}): see {nlog}")
+        with open(mark, "w", encoding="utf-8") as f:
+            json.dump(made, f, indent=1)
         m = re.search(r"(\d+) no-flow lines: (\d+) by the LLM", text)
         s = re.search(r"LLM wrote (\d+) of the (\d+) lines", text)
         r = re.search(r"local LLM: (\d+) answers, ([\d.]+) s each", text)
@@ -228,6 +240,18 @@ def local_tts_pass(a, timeline_path, video_name, video):
     from argparse import Namespace
     from no_flow_local import repack as RP
     from voice import tts_v2 as T
+    # (v8.56) a FILL line the schedule cut short for an event ("Ayoze Perez", "Chelsea, based in Fulham, London,") is
+    # placed again on the length of its clip below, so it is said whole or not at all: no fragment on its own
+    data = json.load(open(timeline_path, encoding="utf-8"))
+    whole = 0
+    for c in data["comments"]:
+        if c.get("flow") == "no" and c.get("cut") and (c.get("code") or "FILL") == "FILL" and c.get("full_text"):
+            c["text"], c["cut"], whole = c["full_text"], False, whole + 1
+    if whole:
+        timeline_path = os.path.join(os.path.dirname(timeline_path), "commentary_timeline_whole.json")
+        with open(timeline_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+        log(f"voice: {whole} FILL lines cut short by the schedule are said whole (placed again below)")
     wide = Namespace(**vars(a))
     t1 = T.clock(a.tts_end)
     if t1 is not None and a.pull_extra:
@@ -279,6 +303,7 @@ def local_report(a, t_start):
                                           else None},
            "gpu": subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
                                  capture_output=True, text=True).stdout.strip() if shutil.which("nvidia-smi") else None,
+           "event_fix": STATS.get("event_fix"),
            "minutes": round((time.time() - t_start) / 60, 1)}
     with open(os.path.join(a.out, "local_report.json"), "w", encoding="utf-8") as f:
         json.dump(rep, f, indent=1, ensure_ascii=False)
@@ -294,6 +319,10 @@ def local_report(a, t_start):
           f"- Lịch đọc giả định {a.wps_yes} từ/giây (YES), {a.no_wps} từ/giây (kho câu NO); nghỉ {a.tts_pause} s giữa "
           f"hai câu. Nếu tốc độ thật khác nhiều, chạy lại với WPS=<số đo được> (chỉ bước xếp lịch + giọng; clip đã "
           f"làm được dùng lại).",
+          "- Sự kiện YES (v8.56): " + (lambda e: f"{e.get('event_lines_dropped', 0)} câu sự kiện bỏ (sự kiện không "
+          f"xảy ra lúc đó), {e.get('event_types_removed', 0)} câu bớt loại sự kiện, {e.get('bench_names_in_events', 0)} "
+          f"tên cầu thủ dự bị → 'the player', {e.get('bench_background', 0)} câu nền nhắc cầu thủ dự bị → câu NO")(
+              STATS.get("event_fix") or {}),
           "- Xếp lại theo độ dài thật của clip (v8.55): " + (" | ".join(
               f"hiệp {h}: {s['moved']} câu dời, {s['pulled_in']} câu kéo vào, {s['not_said_no_room']} câu không còn chỗ"
               for h, s in (STATS.get("repack") or [{}])[-1].items()) or "-"), "",
@@ -369,6 +398,8 @@ def main(argv=None):
         a.duration += a.pull_extra
     os.makedirs(a.out, exist_ok=True)
     TP.run_no = local_run_no
+    from no_flow_local import event_fix as EF
+    EF.install()  # (v8.56) events said only when they happen now; bench players not on the pitch
     TPF.make_clips = local_make_clips
     TPF.tts_pass = local_tts_pass
     log(f"YES {a.yes_vtt_dir} | NO {a.llm_model} ({a.llm_backend}) | voice {a.local_tts} {a.tts_model_id} "
@@ -376,7 +407,11 @@ def main(argv=None):
     try:
         TPF.main(a)
     finally:
+        STATS["event_fix"] = {k: (len(v) if isinstance(v, list) else v) for k, v in EF.STATS.items()}
         local_report(a, t_start)
+    if EF.STATS["event_lines_dropped"]:
+        log("YES: event lines not said as events (the event does not happen now): " + " | ".join(
+            f"{int(x['t']) // 60:02d}:{int(x['t']) % 60:02d} {x['text'][:60]}" for x in EF.STATS["event_lines_dropped"][:12]))
 
 
 if __name__ == "__main__":

@@ -62,11 +62,14 @@ def run_no_flow(rest, old_filler=False):
     args = args_of(NF, rest)
     roster = FF.Roster(MatchContext(args.metadata, live=args.live))
     new_reasons = Counter()
+    team_words = roster.allowed_words()
 
     def check(answer, message, fact, phase, budget=None, names=None, live=False):
         why = saved[3](answer, message, fact, phase, budget, names, live=live)
         if not why and answer:
-            why = roster.wrong_team(answer, fact) or FF.unsupported_count(answer, fact)
+            why = (roster.wrong_team(answer, fact) or roster.other_club(answer, fact)
+                   or FF.unsupported_count(answer, fact)
+                   or FF.unsupported_names(answer, f"{fact} {message!s}", team_words))
             if why:
                 new_reasons[why.split(" (")[0].split(" '")[0]] += 1
         return why
@@ -82,7 +85,7 @@ def run_no_flow(rest, old_filler=False):
                   f"never said, oldest_again = every fact said: the one said longest ago)")
             print(f"[{VERSION}] facts fixed: {filler.last.fixes} (wording = 'met 5 times', '(1)', 'International'; "
                   f"subject_added = a Wikipedia sentence given its subject; not_said = no subject to give it)")
-        print(f"[{VERSION}] answers rejected by the v8.55 checks: {dict(new_reasons) or 'none'}")
+        print(f"[{VERSION}] answers rejected by the v8.55-v8.56 checks: {dict(new_reasons) or 'none'}")
     return filler
 
 

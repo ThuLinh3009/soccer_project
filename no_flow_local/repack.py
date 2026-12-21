@@ -11,9 +11,13 @@ Here, once the clips are made (their real length is known), before voice/tts_v2.
 - FLEXIBLE lines (the no flow's FILL facts, known before kick-off and true at any time) are packed one after the
   other, --tts_pause s apart. A line that does not fit before the next fixed line gives its turn to the next one that
   fits (up to LOOKAHEAD lines further, at most MAX_PULL s earlier than planned); a fixed line is never moved earlier;
-- no flexible line before the first fixed line of the half (the welcome, the second-half line); the rules of the
-  live scheduler stay: --p1_quiet s without a no line after a goal call or a P1 event, at most --max_len_hot s of
-  no line in the 20 s after a P1-P3 event;
+- no flexible line before the first fixed line of the half (the welcome, the second-half line); (v8.56) the opening
+  lines (A1-A3, D1) start OPEN_AT s after the start of the half, not 10 s later; the rules of the
+  live scheduler stays: --p1_quiet s without a no line after a goal call or a P1 event. (v8.56) The yes flow says
+  the events, the no flow only fills the background between them: a no line goes in any free time that it fits
+  before the next yes line (the yes lines are fixed, so it never covers an event). The live scheduler's limit of
+  --max_len_hot s in the 20 s after a P1-P3 event is not used here: no short line fitted, the turn went to the next
+  yes line, up to 68 s of silence in the v8.55 run;
 - a flexible line of the said part that finds no room is not said (the pool has more lines than time).
 -> <out>/video/placed_timeline.json (the input of voice/tts_v2.py; the timeline it was made from is not changed)
 """
@@ -26,6 +30,8 @@ from voice import tts_v2 as T
 
 LOOKAHEAD = 40
 MAX_PULL = 180.0
+OPENING = ("A1", "A2", "A3", "D1")  # the welcome / teams / stakes (half 1), "The second half is under way" (half 2)
+OPEN_AT = 0.3  # (v8.56) s after the start of the half: the commentary starts with the video
 
 
 def fixed(c):
@@ -66,20 +72,30 @@ def repack(timeline_path, out_path, items, a, window_end=None):
         for c in lines:
             c["_d"] = dur(c)
         fix = sorted((c for c in lines if fixed(c) and c["second"] < hi), key=lambda c: c["second"])
+        # (v8.56) the opening lines start with the video (they were planned from second 5 and pushed to 10 s by a
+        # FILL line said first, which is not said here: 10 s of silence at the start), before any yes line
+        t_open, opened = t0 + OPEN_AT, 0
+        for c in fix:
+            if c.get("flow") != "no" or c.get("code") not in OPENING or c["second"] > t0 + 120:
+                break
+            if c["second"] > t_open:
+                c["second"], opened = round(t_open, 2), opened + 1
+            t_open = c["second"] + c["_d"] + pause
+        fix.sort(key=lambda c: c["second"])
         flex = sorted((c for c in lines if not fixed(c)), key=lambda c: c["second"])
         cur = min(c["second"] for c in (fix or lines))
-        fi, moved, pulled, quiet_until, hot_until = 0, 0, 0, -1.0, -1.0
-        p1_quiet, max_hot = getattr(a, "p1_quiet", 8.0), getattr(a, "max_len_hot", 6.0)
+        fi, moved, pulled, quiet_until = 0, 0, 0, -1.0
+        p1_quiet = getattr(a, "p1_quiet", 8.0)
         while True:
             f = fix[fi] if fi < len(fix) else None
             limit = min(f["second"] if f else hi, hi) - pause  # a flexible line ends before this
-            start = max(cur, quiet_until)
-            pick = None
+            free = max(cur, quiet_until)
+            pick, start = None, None  # the first line (in planned order) that fits before the next yes line
             for j, x in enumerate(flex[:LOOKAHEAD]):
-                if x["second"] - start > MAX_PULL:
+                if x["second"] - free > MAX_PULL:
                     break
-                if start + x["_d"] <= limit and (start >= hot_until or x["_d"] <= max_hot):
-                    pick = j
+                if free + x["_d"] <= limit:
+                    pick, start = j, free
                     break
             if pick is not None:
                 x = flex.pop(pick)
@@ -94,12 +110,10 @@ def repack(timeline_path, out_path, items, a, window_end=None):
             cur = max(f["second"], cur) + f["_d"] + pause
             if f.get("flow") == "yes" and (f.get("kind") == "call" or f.get("priority", 9) <= 1):
                 quiet_until = max(quiet_until, f["second"] + p1_quiet)  # a goal: the no flow waits
-            if f.get("flow") == "yes" and f.get("priority", 9) <= 3:
-                hot_until = max(hot_until, f["second"] + 20.0)
             fi += 1
         left = [x for x in flex if x["second"] < hi]  # no room in the said part: not said
         drop.update(id(x) for x in left)
-        stats[half] = {"lines": len(lines), "fixed": len(fix), "moved": moved, "pulled_in": pulled,
+        stats[half] = {"lines": len(lines), "fixed": len(fix), "moved": moved, "pulled_in": pulled, "opening_moved": opened,
                        "not_said_no_room": len(left)}
     for c in data["comments"]:
         c.pop("_d", None)

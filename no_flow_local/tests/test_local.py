@@ -154,6 +154,40 @@ def test_answer_checks():
     print("OK answer checks: wrong team and counts not in the fact are rejected")
 
 
+def test_event_fix():
+    """(v8.56) the two false P1 calls and the early shot of the v8.55 run are not events; real ones still are;
+    a bench player is not on the pitch until his substitution is heard"""
+    from no_flow_local import event_fix as EF
+    from no_flow_local import fact_fix as FF
+    from commentary.script_v2 import MatchContext
+    from yes_flow import roster as R
+    for kind, text, now in [("goal", "Now their goal is to win this match at St. James'", False),
+                            ("penalty", "We have seen many penalty shots and from 25 meters, on", False),
+                            ("penalty", "Into the penalty area, and it's", False),
+                            ("shot", "Hazard is going to shoot this direct shot.", False),
+                            ("goal", "He scores! What a goal from Mitrovic!", True),
+                            ("goal", "His first goal this season.", True),
+                            ("penalty", "The referee points to the spot, it is a penalty for Chelsea!", True),
+                            ("shot", "Hazard shoots, and it is saved by Krul.", True)]:
+        assert EF.still_said(kind, text) == now, (kind, text)
+    meta = os.path.join(VT, "metadata", GAME)
+    bench = EF.Bench(R.pre_kickoff_from_metadata(meta))
+    recs = [{"id": i, "role": "sub", "verdict": "match", "surface": p["name"]} for i, p in list(bench.bench.items())[:1]]
+    assert bench.names(recs, set()) and not bench.names(recs, {recs[0]["id"]})
+    ro = FF.Roster(MatchContext(meta, live=True))
+    assert ro.other_club("Newcastle United were founded in 1905.", "Founded in 1905, Chelsea have spent most of "
+                         "their history in the top tier of English football.")
+    assert not ro.other_club("Chelsea, founded in 1905, top tier.", "Founded in 1905, Chelsea have spent most of "
+                             "their history in the top tier of English football.")
+    w = ro.allowed_words()
+    assert FF.unsupported_names("Mourinho studied at Lisbon Technical University.", "Jose Mourinho studied sports "
+                                "science at the Technical University of Lisbon.", w) is None
+    assert FF.unsupported_names("Mourinho studied at Oxford University.", "Jose Mourinho studied sports science at "
+                                "the Technical University of Lisbon.", w)
+    assert FF.unsupported_names("Newcastle United play at St. James' Park.", "The club is based in Newcastle.", w) is None
+    print("OK event fix: not-now events dropped, real ones kept; bench players; other team; names not in the fact")
+
+
 if __name__ == "__main__":
     p = ArgumentParser()
     p.add_argument("--out", default=None)
@@ -171,6 +205,7 @@ if __name__ == "__main__":
         test_labels_guard(out)
         test_fill_repeats(out)
         test_answer_checks()
+        test_event_fix()
         test_no_only(out, a.port, a.duration)
         if a.only == "all":
             test_pipeline(out, a.port, a.duration)
