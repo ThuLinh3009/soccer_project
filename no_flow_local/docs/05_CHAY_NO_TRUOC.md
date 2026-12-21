@@ -15,7 +15,7 @@ bước sau chỉ còn phải kiểm tra phần ghép.
 ## Chạy
 
 **Colab L4:**
-https://colab.research.google.com/github/ThuLinh3009/soccer_project/blob/main/no_flow_local/notebooks/colab_local_newcastle_no_v8.53.ipynb
+https://colab.research.google.com/github/ThuLinh3009/soccer_project/blob/main/no_flow_local/notebooks/colab_local_newcastle_no_v8.54.ipynb
 
 Trước khi chạy, upload nguyên thư mục metadata của trận trên PC
 `video_test\metadata\2015-09-26 - 19-30 Newcastle Utd 2 - 2 Chelsea\` (2,2 MB) vào
@@ -48,10 +48,12 @@ HALVES="1 2" DURATION=0 RESUME=1 bash no_flow_local/runpod_newcastle_no.sh   # c
 | `DURATION` | `600` | Chỉ đọc N giây đầu mỗi hiệp; LLM cũng chỉ viết phần này, phần còn lại giữ câu mẫu. `0` = cả hiệp |
 | `VIDEO` | RunPod `1`, Colab `0` | `0` = chỉ âm thanh, không cần video. Khi đó độ dài hiệp lấy từ `HALF_LENGTHS`, rồi `metadata/<trận>/half_lengths.txt`, nếu không có thì là 46 phút |
 | `VOICE` | `Ryan` | Hoặc `Aiden` |
-| `WPS` | — | Tốc độ nói (từ/giây) để xếp lịch lời. Lấy số đo trong `LOCAL.md` sau lần đầu, chạy lại với `OVERWRITE=1` |
+| `WPS` | 2.2 (v8.54) | Tốc độ nói (từ/giây) để xếp lịch lời; giọng Ryan đo được 2,17. Lấy số đo trong `LOCAL.md` sau lần đầu, chạy lại với `OVERWRITE=1` |
+| `NO_REUSE` | 5400 | (v8.54) Một fact chỉ được nói lại sau chừng ấy giây trận đấu (90 phút: gần như không lặp). Fact chưa nói luôn đi trước; không để khoảng lặng |
+| `OLD_FILLER` | 0 | (v8.54) 1 = cách chọn fact cũ (để so sánh: chủ đề nhỏ lặp mỗi 10 phút) |
 | `RESUME` | `0` | `1` = chạy tiếp, dùng lại lời và clip đã làm |
 
-Đầu ra nằm ở `/workspace/data/output/no_local_v8.52/<trận>/` (Colab: `video_test/output_no_local_v8.53/<trận>/` trên Drive):
+Đầu ra nằm ở `/workspace/data/output/no_local_v8.52/<trận>/` (Colab: `video_test/output_no_local_v8.54/<trận>/` trên Drive):
 
 | File | Xem gì |
 |---|---|

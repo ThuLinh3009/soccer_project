@@ -23,7 +23,7 @@ Không cần key nào. Lần đầu tải từ HuggingFace: SoccerNarrate-7B 16,
 
 | | Colab L4 | RunPod L40S |
 |---|---|---|
-| File | `no_flow_local/notebooks/colab_local_newcastle_v8.53.ipynb` | `no_flow_local/runpod_newcastle.sh` |
+| File | `no_flow_local/notebooks/colab_local_newcastle_v8.54.ipynb` | `no_flow_local/runpod_newcastle.sh` |
 | Lõi chung | `no_flow_local/run_local.sh` → `python -m no_flow_local.run_fill_local` | như bên trái |
 | GPU | L4 24 GB: vLLM dùng 80% GPU, giọng làm 8 câu một lượt | L40S 48 GB: vLLM 85%, giọng 16 câu một lượt |
 | Dữ liệu | Google Drive `MyDrive/soccer_project/video_test/...` (notebook chép sang ổ Colab, không chép nhãn) | `/workspace/data/...` (chép từ PC bằng scp / runpodctl) |

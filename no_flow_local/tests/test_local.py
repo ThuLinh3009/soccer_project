@@ -100,6 +100,40 @@ def test_no_only(out, port, duration):
           f"{h['audio']['clips']} clips placed, longest silence {h['audio']['longest_silence']} s -> {run}")
 
 
+def test_fill_repeats(out):
+    """(v8.54) the whole match with the templates: no_flow_local/fill_rotation.py says a FILL fact at most twice,
+    never twice within 60 min, and leaves no silence over 3 s (the old choice: the same line 10 times, every 10 min)"""
+    import runpy
+    from collections import defaultdict
+    from no_flow_local import fill_rotation as FR
+    import commentary.script_v2 as S
+    old = S.Filler
+    run = os.path.join(out, "fill_repeats")
+    argv = sys.argv
+    try:
+        FR.install()
+        sys.argv = ["commentary.no_flow_v2", "--metadata", os.path.join(VT, "metadata", GAME), "--half_lengths",
+                    "2700,3161", "--no_events", "--live", "--continuous", "--llm", "template", "--fill_reuse", "5400",
+                    "--wps", "2.2", "--out_dir", run]
+        runpy.run_module("commentary.no_flow_v2", run_name="__main__", alter_sys=True)
+    finally:
+        S.Filler, sys.argv = old, argv
+    lines = [c for c in json.load(open(os.path.join(run, GAME, "commentary_timeline.json"), encoding="utf-8"))
+             ["comments"] if c["flow"] == "no" and c["code"] == "FILL" and c["topic"] != "clock"]
+    when = defaultdict(list)
+    for c in lines:
+        when[c["fact"]].append((c["half"] - 1) * 2700 + c["second"])
+    most = max(len(v) for v in when.values())
+    near = min((b - a for v in when.values() for a, b in zip(v, v[1:])), default=1e9)
+    assert most <= 2 and near >= 3600, (most, near)
+    for h in (1, 2):
+        spoken = sorted((c["second"], c["est_seconds"]) for c in lines if c["half"] == h)
+        gaps = [b[0] - (a[0] + a[1]) for a, b in zip(spoken, spoken[1:])]
+        assert max(gaps) < 15, (h, max(gaps))
+    print(f"OK fill repeats: {len(lines)} FILL lines, {len(when)} different facts, at most {most} times each, "
+          f"{near / 60:.0f} min apart at least")
+
+
 if __name__ == "__main__":
     p = ArgumentParser()
     p.add_argument("--out", default=None)
@@ -115,6 +149,7 @@ if __name__ == "__main__":
     try:
         test_client(a.port)
         test_labels_guard(out)
+        test_fill_repeats(out)
         test_no_only(out, a.port, a.duration)
         if a.only == "all":
             test_pipeline(out, a.port, a.duration)

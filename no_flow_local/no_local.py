@@ -1,4 +1,5 @@
-"""(v8.51) commentary/no_flow_v2.py with a LOCAL LLM, without changing that file.
+"""(v8.51) commentary/no_flow_v2.py with a LOCAL LLM, without changing that file. (v8.54) The FILL facts are
+chosen by no_flow_local/fill_rotation.py (fewer repeats, no silence; --old_filler = the old choice).
 
 no_flow_v2 --llm openrouter makes its client with api.openai_client.OpenRouterChat(read_key("OPENROUTER_API_KEY"),
 min_interval=...) and then only calls client.text(...). Here both names are replaced, in this process only, by the
@@ -33,6 +34,8 @@ def main():
     p.add_argument("--llm_url", default=DEFAULT_URL)
     p.add_argument("--llm_model_path", default=None, help="hf: a local folder of the weights (default: the model id)")
     p.add_argument("--llm_seed", type=int, default=0)
+    p.add_argument("--old_filler", action="store_true",
+                   help="(v8.54) the old choice of the FILL facts (topics in equal turns: small topics repeat)")
     a = p.parse_args(sys.argv[1:cut])
     rest = sys.argv[cut + 1:]
     if value(rest, "--llm") != "openrouter":
@@ -50,10 +53,27 @@ def main():
     print(f"[{VERSION}] NO flow with a LOCAL LLM: {value(rest, '--openai_model')} ({a.llm_backend}"
           f"{' ' + a.llm_url if a.llm_backend == 'vllm' else ''}); the 'OpenRouter' lines below are this local model")
 
+    filler = None
+    if not a.old_filler:  # (v8.54) no_flow_local/fill_rotation.py: fewer repeats, no silence
+        from no_flow_local.fill_rotation import install
+        filler = install()
+        made = []
+        init = filler.__init__
+
+        def keep(self, *args, **kw):
+            init(self, *args, **kw)
+            made.append(self)
+        filler.__init__ = keep
+        print(f"[{VERSION}] FILL facts: no_flow_local/fill_rotation.py (a fact comes back only after --fill_reuse "
+              f"{value(rest, '--fill_reuse', '1500')} s or when every fact has been said)")
+
     sys.argv = ["commentary.no_flow_v2"] + rest
     try:
         runpy.run_module("commentary.no_flow_v2", run_name="__main__", alter_sys=True)
     finally:
+        if filler and made:
+            print(f"[{VERSION}] FILL facts: {made[0].ways} (rotation = the old turn of topics, new_fact = a fact "
+                  f"never said, oldest_again = every fact said: the one said longest ago)")
         if client.calls:
             print(f"[{VERSION}] local LLM: {client.calls} answers, {client.seconds / client.calls:.2f} s each, "
                   f"{client.seconds / 60:.1f} min in all")

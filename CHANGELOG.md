@@ -3,6 +3,39 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.54 (2026-12-21)
+**`no_flow_local/`: luồng NO bớt lặp câu, vẫn không có khoảng lặng.** Lần chạy 10 phút (v8.53) cho thấy cả trận có 623 câu nhưng chỉ 370 fact khác nhau. Câu "The 2015–16 Premier League is the 24th season…" và "We're at St. James' Park…" mỗi câu bị đọc 10 lần.
+
+- **Nguyên nhân** (nằm trong `commentary/script_v2.py` `Filler`, file này không sửa):
+  - Các chủ đề được nói lần lượt, đều nhau. Chủ đề nhỏ hết fact rất nhanh (sân 3, giải 5, đội 8), rồi cứ sau `--fill_reuse` 600 s (10 phút) lại quay về câu cũ. Trong khi đó hơn 300 fact sự nghiệp / danh hiệu chưa từng được nói.
+  - Thời gian tính bằng `half * 10000 + second`, nên sang hiệp 2 mọi fact của hiệp 1 đều được coi là đã nói từ rất lâu.
+- **`no_flow_local/fill_rotation.py`** (mới): `LocalFiller` thay `script_v2.Filler`, chỉ trong tiến trình chạy local.
+  - Đổi mốc thời gian của hiệp 1 sang đồng hồ hiệp 2, nên thời gian chờ đếm theo phút thật của trận.
+  - Khi cách chọn cũ không ra câu, lấy một fact chưa từng nói, kể cả thuộc chủ đề vừa nói. Không có khoảng lặng, không lặp, chừng nào còn fact mới.
+  - Chỉ khi mọi fact đã được nói mới cho fact nói lâu nhất quay lại.
+  - `no_local.py` dùng nó mặc định; `--old_filler` (`OLD_FILLER=1`) quay về cách chọn cũ để so sánh.
+- **`run_fill_local.py`** (dùng chung cho chạy chỉ NO và chạy YES + NO):
+  - `--no_fill_reuse` mặc định 5400 s (`NO_REUSE=`): một fact chỉ được nói lại sau 90 phút trận.
+  - `--no_wps` mặc định 2,2 (giọng Ryan đo được 2,17; trước là 2,6, nên câu quá dài, bị đọc nhanh và trễ tới 10 s). `WPS=` vẫn ghi đè được.
+- `run_no_local.py`: viết lại lời khi đổi `NO_REUSE` / WPS / cách chọn fact / phiên bản (`no/made_with.json`).
+- **Notebook** đổi tên theo phiên bản:
+  - chỉ luồng NO: `colab_local_newcastle_no_v8.54.ipynb`, có thêm `NO_REUSE`, thư mục Drive `output_no_local_v8.54/`, và **cell 6 nghe thử giọng** Ryan / Aiden với 3 kiểu đọc;
+  - YES + NO: `colab_local_newcastle_v8.54.ipynb`.
+- **Đã test trên PC** (cả trận Newcastle–Chelsea, chế độ template, không LLM):
+
+  | | Cũ (v8.53) | Mới (v8.54) |
+  |---|---|---|
+  | Số câu NO | 623 | 720 |
+  | Fact khác nhau | 370 | 706 |
+  | Fact nói hơn 1 lần | 92 | 14 (lần 2 đều sau phút 91) |
+  | Một câu nói nhiều nhất | 10 lần | 2 lần |
+  | Khoảng lặng dài nhất | 10,7 s | 3,1 s |
+
+  Test mới `test_fill_repeats` và mọi test cũ của `no_flow_local.tests.test_local` đều qua.
+- **Còn lại:**
+  - Sau khoảng phút 15, phần lớn câu (khoảng 80%) là sự nghiệp / danh hiệu cầu thủ, vì dữ liệu crawl chủ yếu có loại fact này. LLM sẽ viết lại cho tự nhiên hơn template, nhưng chủ đề vẫn ít đa dạng.
+  - Các lỗi dữ liệu đã thấy ở v8.53 chưa sửa trong bản này: "with International", "(1)", "met 5 times", câu lead không có chủ ngữ.
+
 ## v8.53 (2026-12-21)
 **`no_flow_local/`: sửa lỗi notebook Colab dừng ở cell 2 với `AssertionError: Không có .../video_test/metadata/<trận>/lineups.csv`.** Nguyên nhân: metadata trận Newcastle–Chelsea có trên PC nhưng chưa có trên Drive (trước đây trận này chạy trên RunPod, dữ liệu được chép bằng `scp`).
 

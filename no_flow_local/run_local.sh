@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # (v8.51) YES + NO with LOCAL models, one match, on a Linux GPU (Colab L4 or RunPod L40S). Shared by
-# no_flow_local/runpod_newcastle.sh and the Colab notebook no_flow_local/notebooks/colab_local_newcastle_v8.53.ipynb.
+# no_flow_local/runpod_newcastle.sh and the Colab notebook no_flow_local/notebooks/colab_local_newcastle_v8.54.ipynb.
 #
 #   YES   SoccerNarrate-7B on the video of both halves, FROM SCRATCH (scripts/fpt_yes_run.sh -> $YES_DIR/{1,2}_720p.vtt;
 #         a half already finished in $YES_DIR is kept, a half stopped in the middle goes on). It ends before the NO
@@ -18,7 +18,9 @@
 #   VIDEO [1] (0 = no mp4, only the clips + audio_timeline.json)   ORIGINAL_VOLUME [0]   SMALL [0]
 #   LLM_MODEL [Qwen/Qwen3-4B-Instruct-2507]  LLM_BACKEND [vllm | hf]  VLLM_ARGS [--gpu-memory-utilization 0.85
 #   --max-model-len 8192]  TTS_MODEL_ID [Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice]  VOICE [Ryan] (or Aiden)
-#   TTS_BATCH [8]  LOCAL_TTS [qwen | fake]  WPS= (words/s of the voice for the schedule, e.g. 2.8; empty = 2.45)
+#   TTS_BATCH [8]  LOCAL_TTS [qwen | fake]  WPS= (words/s of the voice for the schedule, e.g. 2.8; empty = 2.45,
+#   the NO pool 2.2 since v8.54: Ryan measured 2.17)  NO_REUSE [5400] (v8.54: a FILL fact of the NO pool comes
+#   back only this many seconds of match later)  OLD_FILLER [0] (1 = the old choice of facts, to compare)
 #   FLASH_ATTN [0] (1 = install flash-attn for Qwen3-TTS: faster on L4/L40S, may build for a long time)
 #   OVERWRITE [0] (1 = write the NO pool again)   RUN_YES [1] (0 = no SoccerNarrate here: the .vtt must already be
 #   in $YES_DIR, e.g. made by the Colab notebook before)
@@ -139,6 +141,8 @@ ARGS+=(--out "$OUT" --python "$PY" --halves $HALVES
       --original_volume "${ORIGINAL_VOLUME:-0}" --no_extra "--min_llm_share 0.6")
 [ "${VIDEO:-1}" = 1 ] && ARGS+=(--video_dir "$VIDEO_DIR")
 [ -n "${WPS:-}" ] && ARGS+=(--wps_yes "$WPS" --wps_no "$WPS")
+[ -n "${NO_REUSE:-}" ] && ARGS+=(--no_fill_reuse "$NO_REUSE")
+[ "${OLD_FILLER:-0}" = 1 ] && ARGS+=(--old_filler)
 [ -n "${TTS_START:-}" ] && ARGS+=(--tts_start "$TTS_START")
 [ -n "${TTS_END:-}" ] && ARGS+=(--tts_end "$TTS_END")
 [ "${OVERWRITE:-0}" = 1 ] && ARGS+=(--overwrite)

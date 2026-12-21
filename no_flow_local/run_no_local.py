@@ -114,7 +114,7 @@ def write_no_report(a, game, pool_path, data, stats, check, said_lens):
            "(dòng `LIVE leak check` trong `no_local.log`).",
            "- Giọng Qwen3-TTS: tên cầu thủ có đọc rõ không, tốc độ (từ/giây trong LOCAL.md) có gần WPS lịch đọc không.",
            "- Nếu ổn: chạy cả luồng YES + NO (`no_flow_local/runpod_newcastle.sh` / notebook "
-           "`colab_local_newcastle_v8.53.ipynb`)."]
+           "`colab_local_newcastle_v8.54.ipynb`)."]
     with open(os.path.join(a.out, "NO_ONLY.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
     log("NO-only report -> " + os.path.join(a.out, "NO_ONLY.md") + " and no_only_report.json")
@@ -171,7 +171,8 @@ def main(argv=None):
         # the text is made again when the halves or the part written by the LLM changed (e.g. a whole-match run after
         # the 10-min test: that pool has templates after 10:00); the voice clips of lines that stay are reused
         made = {"half_lengths": [int(x) for x in half_lens], "llm_model": a.llm_model, "fill_llm": a.fill_llm,
-                "no_extra": " ".join(a.no_extra.split())}
+                "no_extra": " ".join(a.no_extra.split()), "no_fill_reuse": a.no_fill_reuse, "no_wps": a.no_wps,
+                "old_filler": a.old_filler, "version": VERSION}
         mark = os.path.join(a.out, "no", "made_with.json")
         if os.path.exists(pool_path) and not a.overwrite:
             old = json.load(open(mark, encoding="utf-8")) if os.path.exists(mark) else None

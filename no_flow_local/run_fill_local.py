@@ -113,13 +113,15 @@ def local_run_no(a, half_lens, out_no):
         return pool
     rest = ["--metadata", a.metadata, "--half_lengths", ",".join(str(int(x)) for x in half_lens), "--no_events",
             "--live", "--continuous", "--llm", "openrouter", "--openai_model", a.llm_model, "--rpm", "0",
-            "--out_dir", out_no, "--fill_reuse", str(a.fill_reuse)]
+            "--out_dir", out_no, "--fill_reuse", str(a.no_fill_reuse)]
+    if "--wps" not in a.no_extra.split():  # (v8.54) the pace of the voice, measured: Ryan 2.17 words/s
+        rest += ["--wps", str(a.no_wps)]
     if a.fill_llm:
         rest += ["--fill_llm"]
     rest += a.no_extra.split()
     backend = "hf" if a.llm_backend == "hf" else "vllm"
     cmd = [a.python, "-m", "no_flow_local.no_local", "--llm_backend", backend, "--llm_url", a.llm_url,
-           "--llm_seed", str(a.llm_seed), "--"] + rest
+           "--llm_seed", str(a.llm_seed)] + (["--old_filler"] if a.old_filler else []) + ["--"] + rest
     server, t0 = None, time.time()
     try:
         if a.llm_backend == "vllm":
@@ -267,6 +269,14 @@ def parser():
     g.add_argument("--tts_model_id", default=TTS_MODEL)
     g.add_argument("--tts_batch", type=int, default=8)
     g.add_argument("--no_instruct", action="store_true", help="no speaking style (e.g. the 0.6B model)")
+    g.add_argument("--no_fill_reuse", type=float, default=5400,
+                   help="(v8.54) NO pool: a FILL fact is said again only this many seconds of match later (90 min: "
+                        "once per match while new facts are left; the old 600 repeated small topics every 10 min)")
+    g.add_argument("--no_wps", type=float, default=2.2,
+                   help="(v8.54) NO pool: words per second of the voice for the schedule (Qwen3-TTS Ryan measured "
+                        "2.17; the old 2.6 made lines too long: sped up, up to 10 s late). WPS= overrides it")
+    g.add_argument("--old_filler", action="store_true",
+                   help="(v8.54) the old choice of the FILL facts (equal turns of topics: small topics repeat)")
     g.add_argument("--no_fill_llm", dest="fill_llm", action="store_false",
                    help="the FILL lines stay templates (default here: the local LLM writes them too, it costs nothing)")
     p.set_defaults(voice_yes="Ryan", fill_llm=True)
