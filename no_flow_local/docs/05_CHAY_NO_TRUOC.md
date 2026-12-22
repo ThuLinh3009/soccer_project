@@ -15,7 +15,7 @@ bước sau chỉ còn phải kiểm tra phần ghép.
 ## Chạy
 
 **Colab L4:**
-https://colab.research.google.com/github/ThuLinh3009/soccer_project/blob/main/no_flow_local/notebooks/colab_local_newcastle_no_v8.56.ipynb
+https://colab.research.google.com/github/ThuLinh3009/soccer_project/blob/main/no_flow_local/notebooks/colab_local_newcastle_no_v8.57.ipynb
 
 Trước khi chạy, upload nguyên thư mục metadata của trận trên PC
 `video_test\metadata\2015-09-26 - 19-30 Newcastle Utd 2 - 2 Chelsea\` (2,2 MB) vào

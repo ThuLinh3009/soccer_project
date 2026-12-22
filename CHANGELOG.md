@@ -3,6 +3,28 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.57 (2026-12-22)
+**`no_flow_local/eval_half.py` (mới): điểm theo nhãn và tốc độ từng model của một hiệp, cả khi trận chưa chạy xong.** Code chạy (YES, NO, giọng, xếp lịch) không đổi.
+
+- **Vì sao:** output v8.56 hiệp 1 (Colab L4) chưa có điểm và chưa có số đo tốc độ.
+  - `evaluation.eval_sn_match` luôn chấm tới hết hiệp theo nhãn, nên hiệp đang chạy dở bị tính là bỏ sót sự kiện và im lặng.
+  - Thời gian từng model nằm rải rác ở nhiều file log; khi clip lấy từ cache thì không đo được giọng.
+- **Điểm** (`evaluation/eval_sn_match.py` không sửa, chạy trên một bản sao đã cắt):
+  - `--halves`, `--duration N`: nhãn, `.vtt`, clip nghe được, kho câu NO và độ dài hiệp đều cắt ở N giây.
+  - Bản nhãn đã cắt nằm trong thư mục tạm, xoá ngay sau khi chấm; không bao giờ nằm trong thư mục kết quả (được chép lên Drive).
+  - Thiếu `yes/<hiệp>_events.json` / `report.json` thì dựng lại từ lịch đọc và ghi rõ trong báo cáo. Thiếu kho câu NO thì báo mục 4 không dùng được.
+- **Tốc độ** (`speed.json`, bảng trong `KET_QUA.md`):
+  - SoccerNarrate-7B: `timing.json` của `pipeline/yes_run.py` (giây tính / giây video, GPU, chạy tiếp từ đâu), cộng "Infer Time" từng giây trong `.vtt` (p50 / p90 / max).
+  - Qwen3-4B: `local_report.json` / `no_local.log` (số câu trả lời, giây mỗi câu, thời gian bật vLLM).
+  - Qwen3-TTS: `local_report.json` / `video/tts.log` / log chạy (thời gian nạp, clip mới, x thời gian thực, từ/giây đo trên clip).
+  - Model không chạy trong lần đó thì đo lại trên chính các câu của hiệp: `--bench_tts N` (wav mới trong thư mục chấm, không đụng cache), `--bench_llm N` (system prompt của luồng NO + một fact mỗi yêu cầu; `--vllm_python` bật server nếu chưa có).
+- **Notebook:** đổi tên sang `_v8.57`. Cell 8 mới trong `colab_local_newcastle_half_v8.57.ipynb` và `colab_local_newcastle_v8.57.ipynb`: `EVAL_DURATION`, `BENCH_TTS`, `BENCH_LLM`. Mất máy ảo thì chạy cell 1, 2, 8 (đọc kết quả trên Drive). Thư mục Drive giữ `output_local*_v8.56/` vì code chạy không đổi.
+- **Đã test trên PC** với output v8.56 hiệp 1:
+  - Cả hiệp: số trùng lần chấm tay (recall sự kiện nghe được 16,2 %, precision 31,9 %, câu bàn thắng đúng 1/5, khoảng lặng dài nhất 6,5 s, 83 % thời gian có lời).
+  - `--duration 600`: recall 12,5 %, precision 33,3 %, khoảng lặng dài nhất 5,4 s.
+  - `--no_score`, `--bench_tts` với giọng giả, `--bench_llm` với server giả (`tests/fake_llm_server.py`) đều chạy. Không còn file nhãn nào trong thư mục kết quả.
+- **Chưa đo được** từ các file v8.56 đã gửi: tốc độ Qwen3-4B và thời gian cả hiệp của SoccerNarrate (thiếu `local_report.json`, `no_local.log`, `timing.json`); tốc độ Qwen3-TTS (463/463 clip lấy từ cache). Chạy cell 8 trên Colab (bật `BENCH_TTS`) để có các số này.
+
 ## v8.56 (2026-12-21)
 **`no_flow_local/`: sự kiện YES phải đúng, lời NO phải đúng, NO lấp nền và khoảng trống.** Phân việc: luồng YES bình luận sự kiện, luồng NO lấp câu nền của YES (khi câu nền sai) và các khoảng im lặng.
 
