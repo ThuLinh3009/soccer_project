@@ -418,6 +418,19 @@ def speed_md(s, half_s):
     return md
 
 
+def run_version(out):
+    """(v8.58) the version that made the run (not the version of this scorer): local_report.json, else the log of the
+    run ([local-v8.56] ...). report.json is not used: it has the version of the old pipeline (v8.50)."""
+    p = os.path.join(out, "local_report.json")
+    if os.path.exists(p) and jload(p).get("version"):
+        return jload(p)["version"]
+    for name in ("colab_run.log", "run.log", "no_local.log"):
+        m = re.findall(r"\[(local-v[\d.]+)\]", read(os.path.join(out, name)))
+        if m:
+            return m[-1]
+    return None
+
+
 def parser():
     p = ArgumentParser(description="Scores (labels) and model speed of one half of a local run, also unfinished")
     p.add_argument("--out", required=True, help="output folder of the run (<out>/<game>): timeline/, video/, no/")
@@ -428,7 +441,8 @@ def parser():
                                                    "default <out>/yes")
     p.add_argument("--halves", type=int, nargs="+", default=[1])
     p.add_argument("--duration", type=float, default=0, help="only the first N s of each half (0 = the whole half)")
-    p.add_argument("--label", default=VERSION)
+    p.add_argument("--label", default=None, help="name of the run in the report; default: the version the run wrote "
+                                                "(local_report.json, else its log)")
     p.add_argument("--eval_dir", default=None, help="default <out>/eval_h<halves>[_<N>s]")
     p.add_argument("--log", nargs="*", default=[], help="more log files of the run to read timings from")
     p.add_argument("--no_score", action="store_true", help="speed only (no labels needed)")
@@ -450,6 +464,7 @@ def main(argv=None):
     if not a.no_score and not a.labels_dir:
         raise SystemExit("--labels_dir is needed for the scores (or --no_score: speed only)")
     a.out = os.path.normpath(a.out)
+    a.label = a.label or run_version(a.out) or "phiên bản lần chạy chưa rõ"
     a.yes_dir = a.yes_dir or os.path.join(a.out, "yes")
     game = os.path.basename(os.path.normpath(a.metadata))
     tag = "h" + "".join(map(str, a.halves)) + (f"_{int(a.duration)}s" if a.duration else "")
@@ -472,6 +487,7 @@ def main(argv=None):
     half_s = sum(min(lens[h - 1], a.duration) if a.duration else lens[h - 1] for h in a.halves if h <= len(lens))
     md = [f"# Kết quả hiệp {', '.join(map(str, a.halves))}" + (f" ({a.duration / 60:.0f} phút đầu)" if a.duration else "")
           + f": {game} ({a.label})", "",
+          f"- Phiên bản lần chạy được chấm: **{a.label}**; công cụ chấm: `no_flow_local.eval_half` {VERSION}.",
           f"- Lần chạy: `{a.out}`; chữ SoccerNarrate: `{a.yes_dir}`.",
           "- Phạm vi chấm: chỉ phần đã chạy (nhãn, câu nói, clip và kho câu NO đều cắt ở cùng mốc), nên chạy được cả "
           "khi trận chưa xong." if a.duration else "- Phạm vi chấm: cả hiệp."]

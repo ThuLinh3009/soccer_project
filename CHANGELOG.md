@@ -3,6 +3,20 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.58 (2026-12-22)
+**Đo được lần chạy v8.56 bằng notebook, trên máy ảo mới.** Code chạy (YES, NO, giọng) không đổi.
+
+- **Lỗi của v8.57** khi chỉ muốn đo lần chạy v8.56 đã có trên Drive:
+  - cell 2 dừng với "Đã có kết quả cũ" (`RESUME = False`);
+  - cell 8 gọi `/content/envs/local-main/bin/python`, môi trường chỉ có sau khi chạy cell 4;
+  - báo cáo ghi phiên bản của công cụ chấm (local-v8.57) thay vì của lần chạy được chấm.
+- **Notebook** (`colab_local_newcastle_half_v8.58.ipynb`, `colab_local_newcastle_v8.58.ipynb`):
+  - `ONLY_EVAL = True` ở cell 1 → chạy cell 1, 2, 8. Cell 2 không chép video, không dừng vì kết quả cũ, không chép chữ `YES_FROM` vào thư mục của lần chạy. Cell 8 đọc thẳng kết quả trên Drive.
+  - Cell 8 dùng Python của Colab khi chưa có môi trường của cell 4. Bộ chấm chỉ cần `numpy` (đã kiểm các import cấp module của `no_flow_local.eval_half` và `evaluation.eval_sn_match`). `BENCH_TTS` / `BENCH_LLM` vẫn cần môi trường của cell 4 và báo rõ nếu thiếu.
+  - In 15 dòng cuối của bộ chấm (thay vì 3) để thấy lỗi.
+- **`eval_half.py`:** `--label` mặc định là phiên bản của lần chạy: `local_report.json`, nếu không có thì `[local-v8.xx]` trong log. Không dùng `report.json`, vì nó ghi phiên bản của pipeline cũ (v8.50). Đầu báo cáo ghi cả hai: phiên bản lần chạy và phiên bản công cụ chấm.
+- **Đã test trên PC:** báo cáo ghi "local-v8.56" khi log có `[local-v8.56]`; số liệu không đổi (recall 16,2 %). Các ô code của notebook qua kiểm tra cú pháp.
+
 ## v8.57 (2026-12-22)
 **`no_flow_local/eval_half.py` (mới): điểm theo nhãn và tốc độ từng model của một hiệp, cả khi trận chưa chạy xong.** Code chạy (YES, NO, giọng, xếp lịch) không đổi.
 

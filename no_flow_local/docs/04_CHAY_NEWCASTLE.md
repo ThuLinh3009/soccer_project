@@ -23,7 +23,7 @@ Không cần key nào. Lần đầu tải từ HuggingFace: SoccerNarrate-7B 16,
 
 | | Colab L4 | RunPod L40S |
 |---|---|---|
-| File | `no_flow_local/notebooks/colab_local_newcastle_v8.57.ipynb` | `no_flow_local/runpod_newcastle.sh` |
+| File | `no_flow_local/notebooks/colab_local_newcastle_v8.58.ipynb` | `no_flow_local/runpod_newcastle.sh` |
 | Lõi chung | `no_flow_local/run_local.sh` → `python -m no_flow_local.run_fill_local` | như bên trái |
 | GPU | L4 24 GB: vLLM dùng 80% GPU, giọng làm 8 câu một lượt | L40S 48 GB: vLLM 85%, giọng 16 câu một lượt |
 | Dữ liệu | Google Drive `MyDrive/soccer_project/video_test/...` (notebook chép sang ổ Colab, không chép nhãn) | `/workspace/data/...` (chép từ PC bằng scp / runpodctl) |
@@ -41,7 +41,7 @@ Không cần key nào. Lần đầu tải từ HuggingFace: SoccerNarrate-7B 16,
 4. Notebook v8.55 mặc định thử ngắn: `HALVES = [1]`, `DURATION = 600` (10 phút đầu). Đầu ra là video có lời bình
    `video/1_demo.mp4` (cả trận: `match_commentary.mp4`). `YES_FROM` = thư mục có sẵn `.vtt` của SoccerNarrate để
    khỏi chạy lại phần YES.
-   Video cả 1 hiệp: `no_flow_local/notebooks/colab_local_newcastle_half_v8.57.ipynb` (`HALF = 1` hoặc `2`, đầu ra
+   Video cả 1 hiệp: `no_flow_local/notebooks/colab_local_newcastle_half_v8.58.ipynb` (`HALF = 1` hoặc `2`, đầu ra
    `video/<hiệp>_commentary.mp4`). Cả trận trên L4 mất nhiều giờ
    (cần Colab Pro); cả trận nên chạy trên RunPod L40S.
 5. Mất kết nối giữa chừng: `.vtt` được ghi thẳng lên Drive, đặt `RESUME = True` rồi chạy lại từ cell 1.
@@ -81,6 +81,7 @@ python -m no_flow_local.eval_half --out "../video_test/output_local_v8.51/$G" --
 - `--duration N`: chỉ N giây đầu mỗi hiệp; nhãn, câu nói, clip và kho câu NO cắt cùng mốc (phần chưa chạy không bị tính là bỏ sót / im lặng). Bản nhãn đã cắt nằm trong thư mục tạm, xoá ngay sau khi chấm.
 - Tốc độ: SoccerNarrate từ `timing.json` + "Infer Time" từng giây trong `.vtt`; Qwen3-4B từ `local_report.json` / `no_local.log`; Qwen3-TTS từ `local_report.json` / `video/tts.log`. Model nào không chạy trong lần đó (clip lấy từ cache, kho câu dùng lại) thì đo lại bằng `--bench_tts N` / `--bench_llm N`.
 - Kết quả: `<out>/eval_h1[_600s]/KET_QUA.md` (tốc độ + điểm), `speed.json`, `BAO_CAO.md`.
+- (v8.58) Trên Colab, chỉ đo một lần chạy đã có trên Drive (vd v8.56): `ONLY_EVAL = True` ở cell 1, chạy cell 1, 2, 8 (không chép video, không chạy model, máy ảo mới cũng được). Báo cáo ghi phiên bản của lần chạy được chấm.
 
 ## 3. Tuỳ chọn (biến môi trường của `run_local.sh`; trong notebook là các biến ở cell 1)
 
