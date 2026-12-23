@@ -1,4 +1,4 @@
-# yes_spot (v8.59): model bắt sự kiện cho luồng YES
+# yes_spot (v8.59 – v8.61): model bắt sự kiện cho luồng YES
 
 Luồng YES dùng **2 model**:
 - **spotter** E2E-Spot quyết định *có sự kiện gì, lúc nào* (17 loại của SoccerNet Labels-v2);
@@ -20,13 +20,15 @@ Thư mục này mới **đo spotter**, chưa ghép vào pipeline.
 | File | Việc |
 |---|---|
 | `frames.py` | Tách ảnh như script của tác giả: 1 ảnh mỗi `int(fps/2)` khung hình (25 fps → 2,083 ảnh/giây), 398×224, jpg |
-| `spot.py` | Nạp model; chạy offline như `test_e2e.py` (đoạn 100 ảnh, chồng 50) hoặc live (`lookahead`); NMS theo loại → sự kiện |
+| `spot.py` | Nạp model. **Live, không nhìn trước** (v8.60): `lookahead 0, live_step 1` → mỗi ảnh chấm bằng đoạn kết thúc ở chính nó; `events_online` nói ngay khi vượt ngưỡng, không rút lại. Offline như `test_e2e.py` (đoạn 100 ảnh chồng 50, NMS trên cả hiệp) nhìn trước ~24 s: chỉ tham khảo |
 | `run_test.py` | Chấm với Labels-v2 (cửa sổ [-10, +20] s như bộ chấm YES, và ±5 s), cách B, cột SoccerNarrate cùng hiệp → `KET_QUA_SPOT_h<hiệp>.md` |
-| `notebooks/colab_spot_newcastle_v8.59.ipynb` | Chạy trên Colab GPU |
+| `run_match.py` | (v8.61) Cả trận (2 hiệp), chế độ offline hoặc live: so **từng loại nhãn Labels-v2** của trận (recall, ±5 s, precision), theo hiệp, độ trễ; tuỳ chọn so với SoccerNarrate theo nhóm → `KET_QUA_TRAN_<chế độ>.md`, `nhan_<chế độ>.csv`, `du_doan_<chế độ>.csv` |
+| `notebooks/colab_spot_newcastle_v8.61.ipynb` | 1 hiệp trên Colab GPU |
+| `notebooks/colab_spot_match_newcastle_v8.61.ipynb` | Cả trận, offline + live, so với nhãn của trận, trên Colab GPU |
 
 Trên PC (CPU, khoảng 7,5 s mỗi đoạn 100 ảnh):
 
 ```bash
 python -m yes_spot.run_test --video "<trận>/1_720p.mkv" --labels_dir "<trận>" --half 1 --out <out> \
-    [--audio_timeline <lần chạy>/video/audio_timeline.json] [--sn_check <thư mục check_yes>] [--lookahead 4]
+    [--audio_timeline <lần chạy>/video/audio_timeline.json] [--sn_check <thư mục check_yes>] [--lookahead 0 --live_step 1]
 ```

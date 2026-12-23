@@ -13,10 +13,10 @@ Inference as the author's test_e2e.py (offline): clips of 100 frames, overlap 50
 before the video (zero padding), the scores of the clips covering a frame are averaged; softmax over 18 classes
 (0 = background, then the 17 Labels-v2 names sorted, as parse_soccernet.py writes class.txt).
 
---lookahead N (live): each frame is scored only by a clip that ends at most N frames after it (steps of --live_step
-frames): what a live system knows N frames (N / 2.08 s) after the frame. Default: offline (up to 50 frames ahead).
-
-Events: per class, the peaks of the score >= --threshold, --nms_s apart (greedy NMS on the frame scores).
+Live (v8.60: no look ahead): --lookahead 0 --live_step 1 scores each frame by the clip that ENDS at that frame, and
+events_online says an event the first time its score reaches the threshold (no NMS over later frames). The time an
+event is said (t_said) is the time of the last frame used. Offline (test_e2e.py, NMS over the half) uses up to ~24 s
+of the future: a reference only.
 """
 import glob
 import json
@@ -92,45 +92,70 @@ class Frames:
         return out
 
 
-def infer(model, cfg, frames, lookahead=None, live_step=10, pad=5, log_every=20):
-    """-> scores (n_frames, 18), seconds of compute per clip"""
+def infer(model, cfg, frames, lookahead=None, live_step=1, pad=5, batch=1, log_every=200):
+    """-> scores (n_frames, 18), decide (n_frames: the last frame each score had seen = the earliest frame at which a
+    live system can know it), seconds of compute per clip.
+    lookahead None: offline as test_e2e.py (overlap L/2; a frame is scored with up to ~L/2 frames AFTER it: a
+    reference only, NOT allowed live). lookahead 0 + live_step 1: each frame is scored by the clip that ENDS at it
+    (only the past: nothing after the frame is used). live_step k > 1: the frames of a step are decided at its end."""
     L = cfg["clip_len"]
     scores = np.zeros((frames.n, len(CLASSES) + 1), np.float32)
     support = np.zeros(frames.n, np.float32)
+    decide = np.zeros(frames.n, np.int64)
     if lookahead is None:  # offline, as test_e2e.py: overlap L/2
         starts = list(range(-pad, max(1, frames.n - L // 2), L - L // 2))
         keep = lambda s: (max(0, s), min(frames.n, s + L))
-    else:  # live: the clip ends `lookahead` frames after the frames it scores
+    else:  # live: the clip ends `lookahead` frames after the last frame it scores
         ends = list(range(live_step, frames.n + live_step, live_step))
         starts = [e + lookahead - L for e in ends]
         keep = lambda s: (max(0, s + L - lookahead - live_step), min(frames.n, s + L - lookahead))
     t0, took = time.time(), []
-    for k, s in enumerate(starts):
+    for k in range(0, len(starts), batch):
         t1 = time.time()
-        x = frames.clip(s, L)
+        ss = starts[k:k + batch]
+        x = np.stack([frames.clip(s, L) for s in ss])
         _, p = model.predict(x, use_amp=False)
-        p = p[0]
-        a, b = keep(s)
-        if b > a:
-            scores[a:b] += p[a - s:b - s]
-            support[a:b] += 1
-        took.append(time.time() - t1)
-        if (k + 1) % log_every == 0 or k + 1 == len(starts):
-            done = (k + 1) / len(starts)
-            print(f"  clip {k + 1}/{len(starts)}: {np.mean(took):.1f} s/clip, {(time.time() - t0) / 60:.1f} min, "
+        for s, q in zip(ss, p):
+            a, b = keep(s)
+            if b > a:
+                scores[a:b] += q[a - s:b - s]
+                support[a:b] += 1
+                decide[a:b] = np.maximum(decide[a:b], min(frames.n - 1, s + L - 1))
+        took.append((time.time() - t1) / len(ss))
+        n_done = k + len(ss)
+        if (n_done // batch) % max(1, log_every // batch) == 0 or n_done >= len(starts):
+            done = n_done / len(starts)
+            print(f"  clip {n_done}/{len(starts)}: {np.mean(took):.2f} s/clip, {(time.time() - t0) / 60:.1f} min, "
                   f"~{(time.time() - t0) * (1 / done - 1) / 60:.0f} min left", flush=True)
     support[support == 0] = 1
-    return scores / support[:, None], float(np.mean(took)) if took else 0.0
+    return scores / support[:, None], decide, float(np.mean(took)) if took else 0.0
 
 
 def events(scores, fps, threshold=0.5, nms_s=10.0, nms_by_class=None):
-    """per class: greedy NMS on the frame scores -> [{t, label, score}] sorted by time"""
+    """OFFLINE only (uses the whole half): per class, greedy NMS on the frame scores -> [{t, label, score}]"""
     out = []
     for c, name in enumerate(CLASSES, 1):
         s = scores[:, c].copy()
         w = int(round((nms_by_class or {}).get(name, nms_s) * fps / 2))
         while s.size and s.max() >= threshold:
             i = int(s.argmax())
-            out.append({"t": round(i / fps, 2), "frame": i, "label": name, "score": round(float(s[i]), 3)})
+            out.append({"t": round(i / fps, 2), "t_said": round(i / fps, 2), "frame": i, "label": name,
+                        "score": round(float(s[i]), 3)})
             s[max(0, i - w):i + w + 1] = -1
     return sorted(out, key=lambda e: e["t"])
+
+
+def events_online(scores, decide, fps, threshold=0.5, refractory_s=10.0):
+    """LIVE (no look ahead): frames are read in the order a live system gets their scores (decide); an event of a
+    class is said the first time its score reaches the threshold, then that class is silent for refractory_s s.
+    Nothing said is ever taken back by a later, higher score. -> [{t (frame), t_said (decision), label, score}]"""
+    order = np.lexsort((np.arange(len(decide)), decide))
+    last = {}
+    out = []
+    for i in order:
+        for c, name in enumerate(CLASSES, 1):
+            if scores[i, c] >= threshold and i / fps - last.get(name, -1e9) >= refractory_s:
+                last[name] = i / fps
+                out.append({"t": round(i / fps, 2), "t_said": round(int(decide[i]) / fps, 2), "frame": int(i),
+                            "label": name, "score": round(float(scores[i, c]), 3)})
+    return sorted(out, key=lambda e: e["t_said"])

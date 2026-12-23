@@ -3,6 +3,61 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.61 (2026-12-23)
+**`yes_spot/run_match.py` (mới): E2E-Spot trên CẢ TRẬN, so với nhãn Labels-v2 của trận theo từng loại, chạy cả 2 chế độ offline và live.**
+
+- **Yêu cầu:**
+  - không chia sự kiện chính / hiếm: so từng loại nhãn của trận (17 loại Labels-v2);
+  - hai chế độ: offline (như paper, nhìn trước: mức trần) và live `(0, 1)` (không nhìn trước).
+
+  Chạy trên **toàn bộ video 2 hiệp**, không giới hạn số phút. Cả trận Newcastle 2-2 Chelsea có 268 nhãn Labels-v2 (hiệp 1: 137, hiệp 2: 131), trong đó 4 bàn thắng, 3 thẻ vàng, 6 lần thay người, 4 việt vị.
+- **Chấm theo đúng tên nhãn:** "Shots on target" phải được báo là "Shots on target".
+  - Nhãn ở giây v bắt được nếu model báo cùng loại trong [v − 10 s, v + 20 s]; thêm cột ±5 s.
+  - Một lần báo ở giây s là đúng nếu có nhãn cùng loại trong [s − 20 s, s + 10 s].
+  - Chế độ live chấm theo lúc báo. Mỗi hiệp chạy như `run_test.py`: tách ảnh → điểm số (lưu cache) → sự kiện.
+- **Báo cáo** `KET_QUA_TRAN_<chế độ>.md`:
+  1. theo từng loại nhãn;
+  2. theo hiệp, kèm độ trễ;
+  3. so với SoccerNarrate theo nhóm loại (nếu có `--sn_check`; SoccerNarrate sinh chữ nên chỉ chấm được theo nhóm);
+  4. tốc độ.
+
+  Đầu báo cáo có dòng "Đã chạy": số phút video và số nhãn đã dùng / tổng số nhãn của mỗi hiệp. Dòng này ghi **CẢ TRẬN**, hoặc **CHƯA ĐỦ TRẬN** nếu video ngắn hơn nhãn.
+
+  Kèm `nhan_<chế độ>.csv` (từng nhãn: bắt được không, báo lúc nào, trễ bao nhiêu) và `du_doan_<chế độ>.csv` (từng sự kiện model báo: đúng hay không).
+- **Notebook mới** `yes_spot/notebooks/colab_spot_match_newcastle_v8.61.ipynb`:
+  - `MODES = ["offline", (0, 1)]`;
+  - cell 3 (tuỳ chọn) chấm SoccerNarrate bằng `pipeline/check_yes.py` trên file `.vtt` đủ 2 hiệp tìm thấy trên Drive (ưu tiên `output_v8.47/yes/<trận>`; nếu không có thì hướng dẫn upload từ PC).
+
+  Notebook một hiệp đổi tên sang `_v8.61`.
+- **Đã test trên PC** (CPU, chỉ để kiểm code: 2 phút đầu mỗi hiệp; báo cáo ghi đúng là CHƯA ĐỦ TRẬN): chạy trọn đường; bảng theo nhãn, theo hiệp, theo nhóm và 2 file csv đúng; phần SoccerNarrate cắt cùng đoạn.
+
+## v8.60 (2026-12-23)
+**`yes_spot/`: đo spotter khi chạy live mà KHÔNG nhìn trước.** Kết quả v8.59 (Colab GPU, hiệp 1 Newcastle) **chưa hợp lệ cho live**.
+
+- **Kết quả v8.59** (để so sánh về sau):
+  - offline: recall 81,0 % (sự kiện chính 71,4 %), precision 99,1 %;
+  - "live 4": recall 74,5 %, precision 95,2 %;
+  - SoccerNarrate: 19,9 % / 33,8 %;
+  - GPU: model 50 s cho cả hiệp.
+- **Vì sao chưa hợp lệ:**
+  1. Offline nhìn trước tới ~24 s.
+  2. Bản "live" chấm mỗi ảnh bằng đoạn kéo dài 2-7 s sau nó, nhưng lại ghi sự kiện ở **lúc xảy ra**.
+  3. NMS chọn đỉnh cao nhất trên cả hiệp: một đỉnh đến sau có thể bỏ một đỉnh trước, tức là dùng điểm của tương lai.
+- **Sửa** (`spot.py`, `run_test.py`):
+  - `infer` trả thêm `decide`: ảnh cuối cùng mà điểm của mỗi ảnh đã dùng, tức lúc sớm nhất hệ thống live biết điểm đó. Chạy theo lô (8 đoạn mỗi lần trên GPU).
+  - `--lookahead 0 --live_step 1`: mỗi ảnh được chấm bằng đoạn 100 ảnh kết thúc ở chính nó.
+  - `events_online`: đọc điểm theo thứ tự `decide`. Mỗi loại sự kiện được nói ở lần đầu vượt ngưỡng, sau đó loại đó im 10 s. Không bao giờ rút lại.
+  - Recall, precision, ±5 s và cách B đều tính theo **lúc nói** (`t_said`). Thêm độ trễ từ lúc xảy ra tới lúc nói (p50 / p90).
+  - Offline giữ lại làm mức trần, ghi rõ "NHÌN TRƯỚC, chỉ tham khảo".
+- **Test trên PC:**
+  - model giả (điểm của mỗi ảnh = ảnh cuối của đoạn): với `lookahead 0, step 1`, mỗi ảnh dùng 0 ảnh sau nó và `decide` = chính ảnh đó;
+  - với `step` / `lookahead` lớn hơn, quyết định không bao giờ đến trước các ảnh đã dùng;
+  - `events_online` nói ở ảnh đầu tiên vượt ngưỡng (không đợi đỉnh cao hơn đến sau);
+  - chạy trọn đường trên 2 phút video thật.
+- **Notebook** `colab_spot_newcastle_v8.60.ipynb`:
+  - cell 3 offline (tham khảo);
+  - cell 4 chạy `LIVE_RUNS = [(0, 1), (4, 1)]`. Cấu hình (4, 1) đợi ~2 s rồi mới quyết định: chậm hơn nhưng vẫn chỉ dùng ảnh đã tới.
+
 ## v8.59 (2026-12-23)
 **`yes_spot/` (mới): thêm model bắt sự kiện E2E-Spot cho luồng YES. Mới đo, chưa ghép vào pipeline.** Code chạy YES / NO / giọng không đổi; notebook `no_flow_local` giữ `_v8.58`.
 

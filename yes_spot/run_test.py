@@ -4,7 +4,9 @@
 -> 3. events (threshold, NMS) -> 4. scores against Labels-v2 (read HERE ONLY), same windows as pipeline/check_yes.py:
    a real event at v is caught if an event of its type is found in [v - 10 s, v + 20 s] (a shot also by a goal);
    a found event at s is real if a real event of its type is in [s - 20 s, s + 10 s] (a shot also by goal / penalty).
-   Also a tight window (+-5 s): what a live commentary needs.
+   Also a tight window (+-5 s): what a live commentary needs. All times are the time an event is SAID (t_said).
+   (v8.60) --lookahead 0 --live_step 1: LIVE without looking ahead (yes_spot/spot.py events_online). Without
+   --lookahead: offline as the paper (looks ~24 s ahead): a reference only.
 5. policy B (what would be SAID): main events always (goal, penalty, cards, substitution, shot, corner, free kick,
    foul, offside, kick-off); throw-in / ball out / clearance only when the YES voice is silent at that moment
    (--audio_timeline: the clips of a run, e.g. v8.56; without it every minor event counts as said). Events found
@@ -60,12 +62,14 @@ def score(found, real, before=10.0, after=20.0):
     for e in real:
         per[e["type"]]["n"] += 1
         acc = accepts(e["type"])
-        e["hit"] = any(f["type"] in acc and e["t"] - before <= f["t"] <= e["t"] + after for f in found)
+        hit = [f for f in found if f["type"] in acc and e["t"] - before <= f["t_said"] <= e["t"] + after]
+        e["hit"] = bool(hit)
+        e["lag"] = min(f["t_said"] for f in hit) - e["t"] if hit else None
         per[e["type"]]["caught"] += e["hit"]
     for f in found:
         per[f["type"]]["found"] += 1
         acc = {"shot", "goal", "penalty"} if f["type"] == "shot" else {f["type"]}
-        f["real"] = any(e["type"] in acc and f["t"] - after <= e["t"] <= f["t"] + before for e in real)
+        f["real"] = any(e["type"] in acc and f["t_said"] - after <= e["t"] <= f["t_said"] + before for e in real)
         per[f["type"]]["ok"] += f["real"]
     return per
 
@@ -95,18 +99,18 @@ def policy_b(found, busy, merge_s=4.0, slot=1.5):
     """-> (said events, lines). Minor events only when no YES clip plays in [t, t + slot]."""
     said = []
     for f in found:
-        if f["type"] in MINOR and busy is not None and any(a < f["t"] + slot and b > f["t"] for a, b in busy):
+        if f["type"] in MINOR and busy is not None and any(a < f["t_said"] + slot and b > f["t_said"] for a, b in busy):
             continue
         said.append(f)
     lines, cur = [], []
     for f in said:
-        if cur and f["t"] - cur[0]["t"] > merge_s:
+        if cur and f["t_said"] - cur[0]["t_said"] > merge_s:
             lines.append(cur)
             cur = []
         cur.append(f)
     if cur:
         lines.append(cur)
-    return said, [{"t": g[0]["t"], "types": sorted({x["type"] for x in g}, key=RANK.get),
+    return said, [{"t": g[0]["t_said"], "types": sorted({x["type"] for x in g}, key=RANK.get),
                    "lead": min((x["type"] for x in g), key=RANK.get)} for g in lines]
 
 
@@ -142,37 +146,50 @@ def main(argv=None):
                                                                  "a test game); the sweep is printed for information")
     p.add_argument("--nms_s", type=float, default=10.0)
     p.add_argument("--merge_s", type=float, default=4.0)
-    p.add_argument("--lookahead", type=int, default=None, help="live: frames after the frame (None = offline)")
+    p.add_argument("--lookahead", type=int, default=None, help="live: frames the clip may run after the frames it "
+                                                               "scores (0 = none: no look ahead); None = offline "
+                                                               "(looks ~24 s ahead: reference only)")
+    p.add_argument("--live_step", type=int, default=1, help="live: frames scored per clip (1 = every frame by its "
+                                                            "own clip)")
+    p.add_argument("--batch", type=int, default=0, help="clips per forward pass (0 = 8 on GPU, 1 on CPU)")
     p.add_argument("--audio_timeline", default=None)
     p.add_argument("--sn_check", default=None)
     a = p.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
-    tag = f"h{a.half}" + (f"_live{a.lookahead}" if a.lookahead is not None else "")
+    live = a.lookahead is not None
+    tag = f"h{a.half}" + (f"_live{a.lookahead}s{a.live_step}" if live else "_offline")
     fdir = a.frames or os.path.join(a.out, f"frames_h{a.half}")
 
     t0 = time.time()
     fps = FR.extract(a.video, fdir, end_s=a.end_s)
     t_frames = time.time() - t0
     frames = SP.Frames(fdir)
-    sc_path = os.path.join(a.out, f"scores_{tag}.npy")
+    sc_path = os.path.join(a.out, f"scores_{tag}.npz")
     if os.path.exists(sc_path):
-        scores, per_clip, t_model = np.load(sc_path), None, None
+        z = np.load(sc_path)
+        scores, decide, per_clip, t_model = z["scores"], z["decide"], None, None
         print(f"scores reused: {sc_path}")
     else:
         model, cfg, device = SP.load_model()
+        batch = a.batch or (8 if device == "cuda" else 1)
         t1 = time.time()
-        scores, per_clip = SP.infer(model, cfg, frames, lookahead=a.lookahead)
+        scores, decide, per_clip = SP.infer(model, cfg, frames, lookahead=a.lookahead, live_step=a.live_step,
+                                            batch=batch)
         t_model = time.time() - t1
-        np.save(sc_path, scores)
+        np.savez(sc_path, scores=scores, decide=decide)
+
+    def pick(th):
+        ev = SP.events_online(scores, decide, fps, th, a.nms_s) if live else SP.events(scores, fps, th, a.nms_s)
+        return [dict(e, type=LABELS_V2[e["label"]]) for e in ev]
     video_s = frames.n / fps
 
     real = [e for e in truth(a.labels_dir, a.half) if e["t"] < video_s]
     sweep = []
     for th in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7):
-        f = [dict(e, type=LABELS_V2[e["label"]]) for e in SP.events(scores, fps, th, a.nms_s)]
+        f = pick(th)
         s = total(score(f, [dict(e) for e in real]))
         sweep.append((th, s, len(f)))
-    found = [dict(e, type=LABELS_V2[e["label"]]) for e in SP.events(scores, fps, a.threshold, a.nms_s)]
+    found = pick(a.threshold)
     per = score(found, real)
     tight = score([dict(f) for f in found], [dict(e) for e in real], before=5.0, after=5.0)
     busy = busy_yes(a.audio_timeline, a.half)
@@ -184,12 +201,16 @@ def main(argv=None):
     main_types = [t for t in types if t not in MINOR]
     L = [f"# E2E-Spot (soccer_rny008gsm_gru_rgb, chỉ học tập train) — hiệp {a.half} ({VERSION})", "",
          f"- Video: `{a.video}`, {video_s / 60:.1f} phút, {frames.n} ảnh ({fps:.3f} ảnh/giây).",
-         f"- Ngưỡng {a.threshold} (chọn trước, không chỉnh theo trận này), NMS {a.nms_s:g} s mỗi loại; "
-         + ("offline (nhìn tối đa 50 ảnh ≈ 24 s sau)" if a.lookahead is None else
-            f"live: nhìn tối đa {a.lookahead}-{a.lookahead + 10} ảnh sau ({a.lookahead / fps:.1f}-"
-            f"{(a.lookahead + 10) / fps:.1f} s)") + ".",
+         f"- Ngưỡng {a.threshold} (chọn trước, không chỉnh theo trận này). "
+         + ("**OFFLINE: NHÌN TRƯỚC** tới ~24 s và lọc trùng trên cả hiệp → chỉ để tham khảo, **không dùng được khi "
+            "chạy live**." if not live else
+            ("**LIVE, KHÔNG NHÌN TRƯỚC**: mỗi ảnh chỉ được chấm bằng các ảnh tới chính nó" if a.lookahead == 0 and
+             a.live_step == 1 else f"LIVE: đoạn ảnh kết thúc tối đa {a.lookahead + a.live_step - 1} ảnh sau "
+             f"({(a.lookahead + a.live_step - 1) / fps:.1f} s): sự kiện chỉ được nói sau khi các ảnh đó tới")
+            + f"; sự kiện được nói ngay khi điểm vượt ngưỡng, không rút lại; mỗi loại im {a.nms_s:g} s sau khi nói. "
+            "**Mọi thời điểm chấm là lúc NÓI**, không phải lúc xảy ra."),
          f"- Thời gian (CPU nếu không có GPU): tách ảnh {t_frames / 60:.1f} phút"
-         + (f", model {t_model / 60:.1f} phút ({per_clip:.1f} s / đoạn 100 ảnh)" if t_model else ", model: điểm dùng lại")
+         + (f", model {t_model / 60:.1f} phút ({per_clip:.2f} s / đoạn 100 ảnh)" if t_model else ", model: điểm dùng lại")
          + ".", "",
          "## 1. Bắt sự kiện (cùng cửa sổ với bộ chấm YES: [-10 s, +20 s])", "",
          "| Loại | Số nhãn | Spotter bắt | Recall | ±5 s | Spotter báo | Đúng | Precision |"
@@ -216,13 +237,19 @@ def main(argv=None):
     if sn:
         L += ["", f"- SoccerNarrate cùng hiệp: câu sự kiện đúng {sn['ok']}, không có thật {sn['bad']}, cần xem video "
                   f"{sn['check']} → precision {pct(sn['ok'], sn['ok'] + sn['bad'])} (`{a.sn_check}`)."]
+    lags = sorted(e["lag"] for e in real if e["hit"])
+    if lags:
+        L += ["", f"- Độ trễ từ lúc xảy ra tới lúc nói (sự kiện bắt được): p50 {np.percentile(lags, 50):.1f} s, "
+                  f"p90 {np.percentile(lags, 90):.1f} s, sớm nhất {lags[0]:.1f} s, muộn nhất {lags[-1]:.1f} s"
+                  + ("" if live else " (offline: ghi ở lúc xảy ra, không phải lúc nói)") + "."]
     missed = [e for e in real if not e["hit"] and e["type"] not in MINOR]
     L += ["", f"Sự kiện chính bị bỏ lỡ ({len(missed)}):"]
     L += [f"- {int(e['t']) // 60:02d}:{int(e['t']) % 60:02d} {e['label']} ({e['team']}, {e['visibility']})"
           for e in missed[:30]]
     fake = [f for f in found if not f["real"] and f["type"] not in MINOR]
     L += ["", f"Sự kiện chính báo sai ({len(fake)}):"]
-    L += [f"- {int(f['t']) // 60:02d}:{int(f['t']) % 60:02d} {f['label']} (điểm {f['score']})" for f in fake[:30]]
+    L += [f"- {int(f['t_said']) // 60:02d}:{int(f['t_said']) % 60:02d} {f['label']} (điểm {f['score']})"
+          for f in fake[:30]]
 
     sb, sbm = total(per_b), total(per_b, main_types)
     minutes = video_s / 60
@@ -246,6 +273,10 @@ def main(argv=None):
     json.dump({"version": VERSION, "video_s": video_s, "frames": frames.n, "fps": fps, "threshold": a.threshold,
                "t_frames_s": round(t_frames, 1), "t_model_s": t_model and round(t_model, 1),
                "s_per_clip": per_clip and round(per_clip, 2),
+               "mode": "live" if live else "offline (looks ahead: reference only)", "lookahead": a.lookahead,
+               "live_step": a.live_step if live else None,
+               "lag_p50_s": float(np.percentile(lags, 50)) if lags else None,
+               "lag_p90_s": float(np.percentile(lags, 90)) if lags else None,
                "recall": total(per), "recall_main": total(per, main_types), "policy_b": sb},
               open(os.path.join(a.out, f"spot_report_{tag}.json"), "w"), indent=1)
     print("\n".join(L[:40]))

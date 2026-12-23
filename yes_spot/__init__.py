@@ -8,4 +8,4 @@ The checkpoint soccer_challenge_* (trained on train + valid + test) must NOT be 
 The code of E2E-Spot is imported from ../third_party/spot, never changed (see spot.py for the two runtime fixes).
 SoccerNarrate stays the voice of the events; this module only finds them (fusion: later step).
 """
-VERSION = "spot-v8.59"
+VERSION = "spot-v8.61"
