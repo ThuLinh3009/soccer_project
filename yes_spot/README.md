@@ -1,0 +1,32 @@
+# yes_spot (v8.59): model bắt sự kiện cho luồng YES
+
+Luồng YES dùng **2 model**:
+- **spotter** E2E-Spot quyết định *có sự kiện gì, lúc nào* (17 loại của SoccerNet Labels-v2);
+- **SoccerNarrate-7B** lo *lời bình*.
+
+Thư mục này mới **đo spotter**, chưa ghép vào pipeline.
+
+- **Model:** E2E-Spot (Hong và cộng sự, ECCV 2022). Code BSD-3: https://github.com/jhong93/spot.
+- **Checkpoint:** `soccer_rny008gsm_gru_rgb` từ https://github.com/jhong93/e2e-spot-models.
+  - Chỉ học tập **train** của SoccerNet-v2; valid chỉ dùng để chọn epoch.
+  - Các trận test (Newcastle Utd 2-2 Chelsea là một) chưa từng được thấy.
+  - **Không** dùng `soccer_challenge_*` khi chấm trên trận test: bản đó học cả train + valid + test.
+- **Code của tác giả:** clone vào `../third_party/spot`, chỉ import, không sửa. Hai chỗ chỉnh khi chạy nằm trong `spot.py`:
+  - GSM dùng `torch.cuda.FloatTensor` (cách cũ) → thay bằng `torch.zeros` trên đúng thiết bị;
+  - không tải weight ImageNet.
+
+  Cần `timm==0.6.13`.
+
+| File | Việc |
+|---|---|
+| `frames.py` | Tách ảnh như script của tác giả: 1 ảnh mỗi `int(fps/2)` khung hình (25 fps → 2,083 ảnh/giây), 398×224, jpg |
+| `spot.py` | Nạp model; chạy offline như `test_e2e.py` (đoạn 100 ảnh, chồng 50) hoặc live (`lookahead`); NMS theo loại → sự kiện |
+| `run_test.py` | Chấm với Labels-v2 (cửa sổ [-10, +20] s như bộ chấm YES, và ±5 s), cách B, cột SoccerNarrate cùng hiệp → `KET_QUA_SPOT_h<hiệp>.md` |
+| `notebooks/colab_spot_newcastle_v8.59.ipynb` | Chạy trên Colab GPU |
+
+Trên PC (CPU, khoảng 7,5 s mỗi đoạn 100 ảnh):
+
+```bash
+python -m yes_spot.run_test --video "<trận>/1_720p.mkv" --labels_dir "<trận>" --half 1 --out <out> \
+    [--audio_timeline <lần chạy>/video/audio_timeline.json] [--sn_check <thư mục check_yes>] [--lookahead 4]
+```

@@ -3,6 +3,39 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.59 (2026-12-23)
+**`yes_spot/` (mới): thêm model bắt sự kiện E2E-Spot cho luồng YES. Mới đo, chưa ghép vào pipeline.** Code chạy YES / NO / giọng không đổi; notebook `no_flow_local` giữ `_v8.58`.
+
+- **Vì sao:** SoccerNarrate bắt sự kiện kém trên Labels-v2.
+  - Hiệp 1 Newcastle v8.56: recall 19,9 %, precision 33,8 %.
+  - Cả trận (`.vtt` v8.47): 23 %, precision 34,5 %; câu "goal" đúng 3/18.
+  - SoccerNarrate là model sinh lời bình, không phải bộ phát hiện sự kiện. Nó gần như không nói ném biên / bóng ra ngoài (137/264 nhãn cả trận) và hay hô nhầm bàn thắng / phạt đền / thẻ.
+  - Brazil – Norway trông tốt hơn (47,5 %) chỉ vì đáp án FIFA ít loại hơn. So cùng các loại sự kiện: Newcastle 61 %, Brazil – Norway 49 %.
+- **Chọn model:** E2E-Spot (ECCV 2022, BSD-3), checkpoint `soccer_rny008gsm_gru_rgb`: SoccerNet-v2, 17 loại Labels-v2, **chỉ học tập train**.
+  - Trận Newcastle thuộc tập **test** của SoccerNet-v2 (kiểm bằng `SoccerNet.utils.getListGames`).
+  - `soccer_challenge_*` học cả train + valid + test → không dùng để chấm trên trận test (lộ đáp án). Bản này có thể dùng cho trận mới thật.
+  - Đã xem và loại:
+    - T-DEED: có config 17 loại nhưng không rõ tập huấn luyện, paper không có kết quả SoccerNet-v2;
+    - OSL-ActionSpotting, sn-spotting: không có checkpoint;
+    - E2E-Spot-MBS: chỉ Ball Action Spotting, không có weight.
+  - SoccerNarrate-7B cũng chưa học trận Newcastle: trận có trong `snarr_eval_45.txt`, không có trong `snarr_train.txt`.
+- **Code:**
+  - `frames.py`: tách ảnh như script của tác giả.
+  - `spot.py`: nạp model (code tác giả ở `../third_party/spot`, không sửa; hai chỗ chỉnh khi chạy: GSM bỏ `torch.cuda.FloatTensor`, không tải weight ImageNet; cần `timm==0.6.13`), chạy offline như `test_e2e.py` hoặc live (`--lookahead`), NMS theo loại.
+  - `run_test.py`: chấm theo Labels-v2 (cửa sổ [-10, +20] s như bộ chấm YES, và ±5 s), bảng ngưỡng để tham khảo. Ngưỡng 0.5 chọn trước, không chỉnh theo trận test.
+  - **Cách B** (đã chốt): sự kiện chính luôn nói; ném biên / bóng ra ngoài / phá bóng chỉ nói khi giọng YES đang im (theo `audio_timeline.json` của một lần chạy); sự kiện cách nhau ≤ 4 s gộp 1 câu; báo số câu sự kiện mỗi phút.
+  - Cột SoccerNarrate cùng hiệp lấy từ thư mục `check_yes`.
+- **Notebook:** `yes_spot/notebooks/colab_spot_newcastle_v8.59.ipynb` (GPU):
+  - cell 3 offline; cell 4 live (`LIVE_LOOKAHEAD = 4` ảnh ≈ 2 s);
+  - so với giọng v8.56 và SoccerNarrate v8.56 nếu đã chạy cell 8 của notebook half v8.58;
+  - kết quả lên Drive `output_spot_v8.59/<trận>/`.
+- **Đã test trên PC** (CPU, 2 phút đầu hiệp 1):
+  - checkpoint nạp khớp hoàn toàn (446 tham số, 0 thiếu / 0 thừa), 7,5 s mỗi đoạn 100 ảnh;
+  - offline bắt 2/2 nhãn (phạm lỗi, giao bóng), 0 báo sai;
+  - live (`--lookahead 4`) bắt 1/2.
+
+  Chưa có kết quả cả hiệp: chạy trên Colab GPU.
+
 ## v8.58 (2026-12-22)
 **Đo được lần chạy v8.56 bằng notebook, trên máy ảo mới.** Code chạy (YES, NO, giọng) không đổi.
 
