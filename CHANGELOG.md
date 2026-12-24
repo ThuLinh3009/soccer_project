@@ -3,6 +3,21 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.63 (2026-12-24)
+**Notebook Colab chỉ chạy bản ghép SoccerNarrate + E2E-Spot offline.** Kết quả chạy riêng SoccerNarrate (v8.47) và chạy riêng E2E-Spot (v8.61) đã có, nên bỏ các cấu hình so sánh của v8.62. Code ghép (`fuse.py`, `run_fused.py`, `live_multi.py`, `compare_fused.py`) và luồng NO (Qwen3-4B + Qwen3-TTS) không đổi.
+
+- **Notebook `yes_spot/notebooks/colab_fuse_newcastle_v8.63.ipynb`** (thay `colab_fuse_newcastle_v8.62.ipynb`), 7 cell:
+  1. cấu hình (`SPOT_MODE = "offline"`, cấu hình duy nhất `fuse_offline`);
+  2. Drive, code, video, metadata, chữ SoccerNarrate đã chạy (`output_v8.47/yes/<trận>/*.vtt`); không chép nhãn;
+  3. SoccerNarrate chạy lại, chỉ khi thiếu `.vtt`;
+  4. E2E-Spot offline cả 2 hiệp (`live_multi --lookaheads --offline`); điểm offline v8.61 trên Drive được dùng lại; in số sự kiện theo nhãn;
+  5. ghép: Qwen3-4B viết câu NO → YES = SoccerNarrate + E2E-Spot → Qwen3-TTS → video (`run_local.sh`, `FILL_MODULE=yes_spot.run_fused`);
+  6. chấm với nhãn (`eval_half` + `compare_fused` một cấu hình → `KET_QUA_GHEP_v8.63.md`; cột "SoccerNarrate (.vtt, chưa lọc)" vẫn có trong bảng để đối chiếu);
+  7. chép kết quả lên Drive (`video_test/output_fuse_v8.63/`).
+- GPU: mặc định **L4** (đã chạy ở v8.55/v8.56). Trên GPU không có bf16 (T4), cell 5 tự thêm `--dtype half` cho vLLM; Qwen3-TTS tự chạy fp16. T4 chưa thử.
+- Bỏ: chấm riêng E2E-Spot (cell 5 cũ), các cấu hình giọng giả `A_sn_only`, `B_offline`, `D_spot_only_offline` (cell 7 cũ).
+- **Test trên PC:** các cell parse được; `compare_fused` với một cấu hình duy nhất chạy được (bản thử 5 phút của v8.62).
+
 ## v8.62 (2026-12-24)
 **Luồng YES = SoccerNarrate + E2E-Spot, ghép bằng luật (không LLM). Luồng NO (Qwen3-4B-Instruct-2507) và giọng (Qwen3-TTS) giữ nguyên.** Test cả trận Newcastle Utd 2-2 Chelsea trên Colab GPU, **bước 1: E2E-Spot OFFLINE như paper** (weight công bố); bản live để cải tiến sau.
 

@@ -1,4 +1,4 @@
-# yes_spot (v8.59 – v8.62): model bắt sự kiện cho luồng YES
+# yes_spot (v8.59 – v8.63): model bắt sự kiện cho luồng YES
 
 Luồng YES dùng **2 model**:
 - **spotter** E2E-Spot quyết định *có sự kiện gì, lúc nào* (17 loại của SoccerNet Labels-v2);
@@ -30,7 +30,7 @@ Thư mục này mới **đo spotter**, chưa ghép vào pipeline.
 | `run_fused.py` | (v8.62) Pipeline local (Qwen3-4B NO + Qwen3-TTS, **không đổi**) với câu sự kiện đã ghép; `FUSE.md`, `fuse_report.json`, `yes/fuse_decisions.json` |
 | `compare_fused.py` | (v8.62) Bảng so sánh các cấu hình (chỉ SoccerNarrate / ghép live L / offline / chỉ E2E-Spot) theo nhóm sự kiện, trên phần nghe được |
 | `tests/test_fuse.py` | (v8.62) Test trên PC: live_multi = spot.infer, các luật ghép, cả chuỗi 5 phút (LLM giả, giọng giả) |
-| `notebooks/colab_fuse_newcastle_v8.62.ipynb` | (v8.62) Cả trận Newcastle–Chelsea trên Colab GPU: E2E-Spot **offline** (như paper) → cấu hình chính `B_offline_real` (giọng thật + video) → `A_sn_only`, `B_offline`, `D_spot_only_offline` (giọng giả) → chấm + so sánh. Bản live (`LOOKAHEADS`) để sau |
+| `notebooks/colab_fuse_newcastle_v8.63.ipynb` | (v8.63) Cả trận Newcastle–Chelsea trên Colab GPU, **chỉ chạy bản ghép**: E2E-Spot **offline** (như paper) + chữ SoccerNarrate đã có → `fuse_offline` (Qwen3-4B NO + Qwen3-TTS + video) → chấm `KET_QUA_GHEP_v8.63.md` |
 
 Trên PC (CPU, khoảng 7,5 s mỗi đoạn 100 ảnh):
 

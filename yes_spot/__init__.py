@@ -9,4 +9,4 @@ The code of E2E-Spot is imported from ../third_party/spot, never changed (see sp
 SoccerNarrate stays the voice of the events. (v8.62) fuse.py joins both for the YES flow (run_fused.py: the local
 NO flow and voice of no_flow_local, unchanged).
 """
-VERSION = "spot-v8.62"
+VERSION = "spot-v8.63"
