@@ -1,4 +1,4 @@
-# yes_spot (v8.59 – v8.61): model bắt sự kiện cho luồng YES
+# yes_spot (v8.59 – v8.62): model bắt sự kiện cho luồng YES
 
 Luồng YES dùng **2 model**:
 - **spotter** E2E-Spot quyết định *có sự kiện gì, lúc nào* (17 loại của SoccerNet Labels-v2);
@@ -25,6 +25,12 @@ Thư mục này mới **đo spotter**, chưa ghép vào pipeline.
 | `run_match.py` | (v8.61) Cả trận (2 hiệp), chế độ offline hoặc live: so **từng loại nhãn Labels-v2** của trận (recall, ±5 s, precision), theo hiệp, độ trễ; tuỳ chọn so với SoccerNarrate theo nhóm → `KET_QUA_TRAN_<chế độ>.md`, `nhan_<chế độ>.csv`, `du_doan_<chế độ>.csv` |
 | `notebooks/colab_spot_newcastle_v8.61.ipynb` | 1 hiệp trên Colab GPU |
 | `notebooks/colab_spot_match_newcastle_v8.61.ipynb` | Cả trận, offline + live, so với nhãn của trận, trên Colab GPU |
+| `live_multi.py` | (v8.62) Một lượt live cho nhiều độ trễ L (khung chờ trước khi quyết định) + offline → `spot_events_h<hiệp>_<chế độ>.json` (t, t_said, nhãn, điểm; không có nhãn của trận) |
+| `fuse.py` | (v8.62) **Ghép SoccerNarrate + E2E-Spot bằng luật**: E2E-Spot quyết định sự kiện và lúc nói; câu SoccerNarrate cùng loại đến kịp thì đọc câu đó, không thì câu mẫu của nhãn; bàn thắng / penalty / thẻ của SoccerNarrate phải được E2E-Spot xác nhận; P4 của E2E-Spot không đọc. Đầu ra cùng dạng `event_lines.build()` |
+| `run_fused.py` | (v8.62) Pipeline local (Qwen3-4B NO + Qwen3-TTS, **không đổi**) với câu sự kiện đã ghép; `FUSE.md`, `fuse_report.json`, `yes/fuse_decisions.json` |
+| `compare_fused.py` | (v8.62) Bảng so sánh các cấu hình (chỉ SoccerNarrate / ghép live L / offline / chỉ E2E-Spot) theo nhóm sự kiện, trên phần nghe được |
+| `tests/test_fuse.py` | (v8.62) Test trên PC: live_multi = spot.infer, các luật ghép, cả chuỗi 5 phút (LLM giả, giọng giả) |
+| `notebooks/colab_fuse_newcastle_v8.62.ipynb` | (v8.62) Cả trận Newcastle–Chelsea trên Colab GPU: E2E-Spot **offline** (như paper) → cấu hình chính `B_offline_real` (giọng thật + video) → `A_sn_only`, `B_offline`, `D_spot_only_offline` (giọng giả) → chấm + so sánh. Bản live (`LOOKAHEADS`) để sau |
 
 Trên PC (CPU, khoảng 7,5 s mỗi đoạn 100 ảnh):
 

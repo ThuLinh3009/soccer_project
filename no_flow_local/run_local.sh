@@ -27,6 +27,8 @@
 #   NO_ONLY [0] (v8.52: 1 = the NO flow alone, to test it first: no SoccerNarrate, no .vtt; Qwen3-4B writes the
 #   commentary, Qwen3-TTS speaks it -> no_flow_local/run_no_local.py; OUT default $DATA/output/no_local_v8.52/$GAME;
 #   the videos are optional: VIDEO=0 = audio only, the half lengths from HALF_LENGTHS or $META/half_lengths.txt)
+#   FILL_MODULE [no_flow_local.run_fill_local] (v8.62: yes_spot.run_fused = YES events of SoccerNarrate + E2E-Spot,
+#   with SPOT_DIR=<yes_spot.live_multi out> SPOT_MODE=live8s1 FUSE_MODE=fuse; the NO flow and the voice unchanged)
 # A run stopped in the middle can be started again: the pool and the voice clips already made are reused.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -133,7 +135,9 @@ if [ "$NO_ONLY" = 1 ]; then
   [ -n "${HALF_LENGTHS:-}" ] && ARGS+=(--half_lengths "$HALF_LENGTHS")
 else
   echo "== 6. pipeline (NO pool with $LLM_MODEL -> voice with $TTS_MODEL_ID -> video)"
-  MOD=no_flow_local.run_fill_local; ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR")
+  # (v8.62) FILL_MODULE=yes_spot.run_fused: the YES events of SoccerNarrate + E2E-Spot (SPOT_DIR, SPOT_MODE,
+  # FUSE_MODE read by that module); the NO flow and the voice are the same code
+  MOD=${FILL_MODULE:-no_flow_local.run_fill_local}; ARGS=(--metadata "$META" --yes_vtt_dir "$YES_DIR")
 fi
 ARGS+=(--out "$OUT" --python "$PY" --halves $HALVES
       --duration "$DURATION" --llm_backend "$LLM_BACKEND" --llm_model "$LLM_MODEL" "${VARGS[@]}"

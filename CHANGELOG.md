@@ -3,6 +3,38 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.62 (2026-12-24)
+**Luồng YES = SoccerNarrate + E2E-Spot, ghép bằng luật (không LLM). Luồng NO (Qwen3-4B-Instruct-2507) và giọng (Qwen3-TTS) giữ nguyên.** Test cả trận Newcastle Utd 2-2 Chelsea trên Colab GPU, **bước 1: E2E-Spot OFFLINE như paper** (weight công bố); bản live để cải tiến sau.
+
+- **Vì sao offline trước:** số công bố của E2E-Spot (ECCV 2022) là offline: đoạn 100 ảnh chồng 50%, lọc trùng trên cả hiệp, mỗi ảnh được chấm với ~24 s hình sau nó; phần thời gian là GRU hai chiều, được train với ngữ cảnh hai bên. Chạy live (ảnh cần chấm ở cuối đoạn) là cách dùng ngoài điều kiện train: v8.61 live (0, 1) chỉ đạt recall 24,6% (offline 77,2%). Bước 1 kiểm tra cách ghép với model dùng đúng như paper; kết quả dùng được cho video đã quay xong, không phải live.
+
+- **Vì sao:** SoccerNarrate không bắt sự kiện, chỉ sinh chữ; sự kiện được dò bằng từ khoá trên chữ. Kết quả cả trận (v8.47): recall 22,7%, precision 34,5%, 15 bàn thắng bịa. E2E-Spot được train để bắt sự kiện (17 nhãn Labels-v2) nhưng không có chữ, không có tên cầu thủ. Ghép lại: E2E-Spot quyết định *sự kiện gì, lúc nào*; SoccerNarrate cho *câu để đọc*.
+- **`yes_spot/live_multi.py` (mới):** E2E-Spot live với nhiều độ trễ L trong **một lượt**. Mỗi đoạn 100 ảnh kết thúc ở ảnh f cho điểm của ảnh f − L với mọi L; kết quả giống hệt `spot.infer(lookahead=L, live_step=1)` (đã kiểm bằng test). Chế độ offline (`--offline`, như paper) là chế độ chính của bước 1; `--lookaheads` không kèm số = chỉ chạy offline. Ghi `spot_events_h<hiệp>_<chế độ>.json` (t, t_said, nhãn, điểm), không đọc nhãn của trận. Điểm có sẵn của v8.61 được dùng lại.
+- **`yes_spot/fuse.py` (mới), luật ghép, chạy live** (chỉ dùng những gì đã biết tại mỗi giây):
+  1. E2E-Spot báo sự kiện nhóm g → dùng câu SoccerNarrate cùng nhóm có `event_t` trong [t − 5, t + 15] s, nếu câu đó đến kịp trong thời gian chờ (P2: 6 s, P3: 4 s). Không kịp thì đọc **câu mẫu** của nhãn (2–3 câu tiếng Anh cho mỗi nhãn, đọc xoay vòng, không có tên đội). P1 (bàn thắng, penalty, thẻ đỏ): hô ngay "Goal!" + câu mẫu; câu SoccerNarrate đến sau vẫn được đọc để nêu tên, không hô lại.
+  2. Bàn thắng / penalty / thẻ đỏ / thẻ vàng của SoccerNarrate chỉ được đọc là sự kiện khi E2E-Spot xác nhận cùng nhóm (trong [event_t − 15, event_t + 5] s, biết trước `arrive` + 4 s). Không được xác nhận thì bỏ nhóm đó; câu không còn nhóm nào trở thành câu nền, `fill_check` REPLACE và luồng NO nói thay.
+  3. Sút, phạt góc, phạm lỗi... của SoccerNarrate giữ nguyên (SoccerNarrate bắt các nhóm này tốt hơn E2E-Spot live).
+  4. Không nói một sự kiện hai lần (cùng nhóm trong 10 s; câu SoccerNarrate đến sau câu mẫu của nó).
+  5. Ném biên, bóng ra ngoài, phá bóng của E2E-Spot (P4) không đọc (`--voice_p4` để bật).
+  - Các chế độ: `fuse` (mặc định), `spot_only` (chỉ câu mẫu của E2E-Spot), `sn_only` (như v8.58).
+  - Câu mẫu không chiếm giây nào của `.vtt`, nên không làm mất câu nền của SoccerNarrate.
+- **`yes_spot/run_fused.py` (mới):** chạy `no_flow_local/run_fill_local.py` không đổi, chỉ bọc `event_lines.build` (sau bộ sửa v8.56 `event_fix`). Ghi thêm `FUSE.md`, `fuse_report.json`, `yes/fuse_decisions.json`. Dừng nếu file sự kiện có cột lấy từ nhãn.
+- **`yes_spot/compare_fused.py` (mới):** bảng so sánh các cấu hình theo phần nghe được: tổng, theo nhóm sự kiện (recall / precision), độ trễ theo nhóm, và việc bộ ghép đã làm. Nhãn chỉ đọc ở bước này.
+- **`no_flow_local/run_local.sh`:** thêm biến `FILL_MODULE` (mặc định vẫn là `no_flow_local.run_fill_local`). Code luồng NO và giọng đọc không đổi; `no_flow_local` VERSION giữ `local-v8.58`, nên kho câu NO của các lần chạy trước vẫn dùng lại được nếu cùng tham số.
+- **Notebook `yes_spot/notebooks/colab_fuse_newcastle_v8.62.ipynb`:**
+  - E2E-Spot **offline** cả trận (`MAIN_MODE = "offline"`; điểm offline của v8.61 trên Drive được dùng lại);
+  - cấu hình chính `B_offline_real`: Qwen3-4B viết câu NO → ghép YES → Qwen3-TTS → video;
+  - các cấu hình `A_sn_only`, `B_offline`, `D_spot_only_offline` chạy với giọng giả (2,1 từ/giây), cùng kho câu NO;
+  - chấm tất cả bằng `no_flow_local.eval_half` + `compare_fused` → `SO_SANH_KET_HOP_v8.62.md`;
+  - bản live để sau: `LOOKAHEADS = [8]` (hoặc nhiều số) chạy thêm E2E-Spot live và cấu hình `B_live<L>`, `MAIN_MODE = "live8s1"` đổi cấu hình chính. `live_multi --lookaheads` (không số) = chỉ offline.
+- **Đã kiểm tra trên PC** (`python -m yes_spot.tests.test_fuse`, không GPU):
+  - `live_multi` cho cùng điểm và cùng thời điểm quyết định với `spot.infer` cho L = 0, 3, 6 (model giả);
+  - 9 tình huống luật ghép trên câu và sự kiện viết tay;
+  - cả chuỗi 5 phút đầu hiệp 1 (chữ SoccerNarrate v8.47, LLM giả, giọng giả, **sự kiện E2E-Spot bịa ở các mốc cố định**, chỉ để kiểm tra đường chạy): chạy đến DONE; cả hai cấu hình dùng cùng một kho câu NO; `eval_half` và `compare_fused` chạy được. Số liệu của bài test này không phải kết quả.
+  - Lệnh kiểu cell 7 (dùng lại kho câu NO, không có server LLM, giọng giả, `spot_only`) chạy đến DONE và không viết lại kho câu.
+  - E2E-Spot offline với **weight thật** trên CPU, 2 phút đầu hiệp 1 (ảnh có sẵn của v8.59): `live_multi --lookaheads --offline` cho đúng 2 sự kiện như v8.59 (Kick-off 0,0 s điểm 0,567; Foul 69,6 s điểm 0,878). Ghép với chữ SoccerNarrate 5 phút đầu: 2 câu mẫu (Kick-off, Foul); 2 câu SoccerNarrate không được xác nhận nên không đọc như sự kiện ("That was a great goal from Ayoze" ở giây 60; một câu nhắc penalty ở giây 384).
+- **Chưa có:** kết quả cả trận (E2E-Spot cả trận và Qwen3-TTS cần GPU: Colab). Bản live của E2E-Spot (chờ L khung) chưa đo, để bước sau.
+
 ## v8.61 (2026-12-23)
 **`yes_spot/run_match.py` (mới): E2E-Spot trên CẢ TRẬN, so với nhãn Labels-v2 của trận theo từng loại, chạy cả 2 chế độ offline và live.**
 
