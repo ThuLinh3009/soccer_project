@@ -3,6 +3,20 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.64 (2026-12-28)
+**Notebook ghép SoccerNarrate + E2E-Spot offline chạy được trận Brazil 1-2 Norway (World Cup 2026).** Code chạy (`yes_spot/fuse.py`, `run_fused.py`, `live_multi.py`, luồng NO Qwen3-4B + Qwen3-TTS Ryan) **không đổi**, vẫn ghi `spot-v8.63` / `local-v8.58`.
+
+- **Notebook `yes_spot/notebooks/colab_fuse_v8.64.ipynb`** (thay `colab_fuse_newcastle_v8.63.ipynb`), dùng cho mọi trận test; `GAME` mặc định `2026-07-05 - Brazil 1 - 2 Norway`, đổi sang Newcastle thì chạy như v8.63.
+  - Cell 2: tìm video `<trận>/1_720p.mkv` hoặc `.mp4` ở mọi thư mục dưới `video_test/` (Brazil–Norway: `fifa_world-cup/2026/<trận>/`); chữ SoccerNarrate có sẵn thêm `output/yes_v8.37/<trận>/` (bản chạy tuần 6–7).
+  - **Đáp án để chấm:** `Labels-v2.json` nếu có (trận SoccerNet), không thì timeline FIFA `metadata/<trận>/raw/timeline.json`. Bản metadata chép cho pipeline **bỏ `raw/` và `all_metadata.csv`** (dữ liệu sau trận, pipeline không đọc); cell 2 dừng nếu `raw/timeline.json` lọt vào. `events.csv` / `goals.csv` vẫn được chép như trận Newcastle: chỉ bộ kiểm lộ kết quả của luồng NO đọc, không dùng để viết câu.
+  - Cell 6: trận SoccerNet như v8.63 (`eval_half` + `compare_fused`). Trận FIFA: `eval_half --no_score` (tốc độ) + `evaluation.compare_versions` (cùng bộ chấm, cùng độ lệch video `1=12,2=0` như tuần 7) → `KET_QUA_GHEP_v8.64.md`, có cột "SoccerNarrate (.vtt, chưa lọc)" để đối chiếu. FIFA ghi đủ bàn thắng, penalty, thẻ, thay người, giao bóng; phạt góc / sút / việt vị / phạm lỗi chỉ một phần (câu không có trong FIFA là CHECK, không tính sai); không có ném biên, bóng ra ngoài.
+  - Drive: `video_test/output_fuse_v8.64/`.
+- **Đã test trên PC** (CPU, 5 phút đầu hiệp 1 Brazil–Norway):
+  - E2E-Spot offline weight thật: video 30 fps → 2,0 ảnh/giây (stride 15, như script tác giả), 12 đoạn, 10,5 s/đoạn; 9 sự kiện (Kick-off 0 s, 3 bóng ra ngoài, 2 ném biên, sút trúng đích 157 s, **Goal 157,5 s điểm 0,78**, đá phạt gián tiếp 204,5 s).
+  - Ghép với chữ SoccerNarrate v8.37, LLM giả, giọng giả, metadata đã bỏ `raw/`: chạy đến DONE; 8 câu sự kiện. SoccerNarrate cũng nói bàn thắng ở đó, nên bản ghép xác nhận và đọc "It's in the back of the net!" (161 s). **Theo FIFA, lúc đó (giây trận 154 + 12) là việt vị của Sørloth**: nhiều khả năng bàn bị từ chối. Bản ghép hiện không phân biệt được, cần xem trên cả trận.
+  - `compare_versions` (timeline FIFA) và `eval_half --no_score` chạy được trên kết quả; số của bài test 5 phút không phải kết quả.
+  - Cell 1–2 chạy giả lập với Drive giả: tìm đúng video, metadata, `.vtt`; đáp án = `fifa`; metadata của pipeline không có `raw/`. Mọi cell code parse được.
+
 ## v8.63 (2026-12-24)
 **Notebook Colab chỉ chạy bản ghép SoccerNarrate + E2E-Spot offline.** Kết quả chạy riêng SoccerNarrate (v8.47) và chạy riêng E2E-Spot (v8.61) đã có, nên bỏ các cấu hình so sánh của v8.62. Code ghép (`fuse.py`, `run_fused.py`, `live_multi.py`, `compare_fused.py`) và luồng NO (Qwen3-4B + Qwen3-TTS) không đổi.
 

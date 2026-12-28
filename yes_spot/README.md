@@ -30,7 +30,7 @@ Thư mục này mới **đo spotter**, chưa ghép vào pipeline.
 | `run_fused.py` | (v8.62) Pipeline local (Qwen3-4B NO + Qwen3-TTS, **không đổi**) với câu sự kiện đã ghép; `FUSE.md`, `fuse_report.json`, `yes/fuse_decisions.json` |
 | `compare_fused.py` | (v8.62) Bảng so sánh các cấu hình (chỉ SoccerNarrate / ghép live L / offline / chỉ E2E-Spot) theo nhóm sự kiện, trên phần nghe được |
 | `tests/test_fuse.py` | (v8.62) Test trên PC: live_multi = spot.infer, các luật ghép, cả chuỗi 5 phút (LLM giả, giọng giả) |
-| `notebooks/colab_fuse_newcastle_v8.63.ipynb` | (v8.63) Cả trận Newcastle–Chelsea trên Colab GPU, **chỉ chạy bản ghép**: E2E-Spot **offline** (như paper) + chữ SoccerNarrate đã có → `fuse_offline` (Qwen3-4B NO + Qwen3-TTS + video) → chấm `KET_QUA_GHEP_v8.63.md` |
+| `notebooks/colab_fuse_v8.64.ipynb` | (v8.64, thay `colab_fuse_newcastle_v8.63.ipynb`) Cả trận trên Colab GPU, **chỉ chạy bản ghép**: E2E-Spot **offline** (như paper) + chữ SoccerNarrate đã có → `fuse_offline` (Qwen3-4B NO + Qwen3-TTS + video) → chấm `KET_QUA_GHEP_v8.64.md`. `GAME` mặc định Brazil 1-2 Norway (chấm bằng timeline FIFA); Newcastle–Chelsea chấm bằng Labels-v2 như v8.63 |
 
 Trên PC (CPU, khoảng 7,5 s mỗi đoạn 100 ảnh):
 
