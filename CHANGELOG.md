@@ -3,6 +3,46 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.65 (2026-12-29)
+**Thư mục mới `quantization/`: SoccerNarrate-7B FP8, giữ nguyên weight của tác giả, test hiệp 1 Newcastle Utd 2-2 Chelsea trên Colab L4.**
+- **Không đổi:** code cũ (`pipeline/`, `yes_flow/`, `yes_spot/`, `no_flow_local/`) và code SoccerNarrate.
+
+- **`quantization/fp8.py`:** lượng tử hóa sau khi code của họ nạp model bf16, không train lại, không cần dữ liệu hiệu chỉnh.
+  - 196 lớp Linear của 28 lớp decoder phần ngôn ngữ (q, k, v, o, gate, up, down) chuyển sang `float8_e4m3fn`.
+  - W8A8: activation lượng tử hóa mỗi lần gọi, nhân ma trận FP8 bằng `torch._scaled_mm`.
+  - Giữ bf16: bộ mã hóa hình ảnh, `lm_head`, embedding, lớp có kích thước không chia hết cho 16. Tùy chọn `--fp8_scope llm_vision` và `--fp8_lm_head` để lượng tử hóa cả các lớp này.
+  - Hai cách làm:
+    - torchao (`Float8DynamicActivationFloat8WeightConfig`);
+    - lớp `FP8Linear` của mình (native).
+  - `auto`: tự kiểm tra trên GPU rồi chọn torchao hoặc native, scale theo hàng hoặc cả ma trận. Không có GPU FP8 (compute capability < 8.9) thì dừng, báo lý do.
+- **`quantization/profiler.py`:** đo 1 s video tốn bao nhiêu ms ở mỗi phần: đọc ảnh, processor, bộ mã hóa hình ảnh, prefill, decode (ms/token), phần còn lại của `generate`. Số liệu lấy từ bộ đếm sẵn có của SoccerNarrate (`time_test=True`, cùng đầu ra) và hook có đồng bộ CUDA.
+- **`quantization/run_sn_fp8.py`:** `pipeline.yes_run` không đổi, chỉ thay lớp backend.
+  - Giữ nguyên: cùng giải mã, prompt, seed mỗi hiệp, chạy tiếp khi mất kết nối.
+  - Ghi thêm `quant.json`, `profile.json`. `timing.json` ghi GPU kèm chế độ, ví dụ `NVIDIA L4 (fp8 w8a8 torchao row)`.
+  - `--fp8 off` chạy bf16 với cùng bộ đo.
+- **`quantization/compare.py`:** chấm nhiều bản trên cùng hiệp và cùng đoạn video bằng `pipeline/check_yes.py` (Labels-v2, cửa sổ −10/+20 s).
+  - Chỉ số: recall (cả @5 s, @10 s), recall theo loại, precision, câu goal đúng / bịa, độ trễ p50/p90, câu lặp nguyên văn, câu nền sai / nghi.
+  - Tốc độ: lấy từ `Infer Time` trong `.vtt` (cùng đoạn cho mọi bản) và từ `timing.json`. Kèm thời gian theo phần và bộ nhớ.
+  - Ra `.md` và `.json`. Chỉ bước này đọc nhãn.
+- **Notebook `quantization/notebooks/colab_fp8_newcastle_v8.65.ipynb`** (L4), 7 cell:
+  1. cấu hình;
+  2. Drive, kiểm GPU có FP8, chép video hiệp 1 (không chép nhãn);
+  3. môi trường SoccerNarrate + `torchao==0.11.0` (không cài được thì dùng native), tải weight;
+  4. thử nhanh FP8 60 s: in chế độ, bộ nhớ, thời gian theo phần, chữ của model; dừng nếu chữ trông hỏng;
+  5. FP8 cả hiệp 1, ghi thẳng lên Drive;
+  6. (tùy chọn) bf16 trên L4, 10 phút đầu, để so tốc độ cùng GPU;
+  7. chấm: FP8 L4 với bf16 L40S (v8.47) cả hiệp, và cả ba bản trên 10 phút đầu → `video_test/output_quant_v8.65/SO_SANH_FP8_h1_*.md`.
+- **Đã test trên PC** (`python -m quantization.tests.test_quant`; CPU, torch 2.14, FP8 giả lập):
+  - `FP8Linear` sai số tương đối 2,5–3,7% so với bf16 (theo hàng / cả ma trận, W8A8 / W8, có bias, số token không chia hết cho 16).
+  - Model thu nhỏ cùng tên lớp Qwen2.5-VL: chỉ 14 lớp decoder bị lượng tử hóa; vision, `lm_head`, lớp kích thước lẻ giữ nguyên; đầu ra lệch 3%.
+  - Profiler đếm đúng số lần gọi vision / prefill / decode.
+  - `run_sn_fp8` chạy hết qua `yes_run` với backend giả: `quant.json`, `profile.json`, `timing.json` đúng; chạy lại thì báo hiệp đã xong; `--fp8 off` chạy được.
+  - **Chạy tiếp sau khi mất kết nối:** backend giả dừng ở giây 45 của 80; chạy lại cùng lệnh thì tiếp từ 00:45, lấy các từ cuối làm "previous text", ra một `.vtt` đủ 80 giây, `timing.json` ghi `resumed_at [45]`. `timing.json` (code cũ `yes_run`) chỉ ghi đoạn chạy xong; tốc độ trong bảng so sánh lấy từ `Infer Time` từng giây của `.vtt`, nên vẫn đủ cả hiệp.
+  - Notebook: máy ảo mới thì cell 5 và 6 dừng, báo chạy cell 3 trước (môi trường SoccerNarrate và weight nằm trong `/content`, bị xoá khi đổi máy).
+  - `compare` chạy trên `.vtt` v8.47 hiệp 1 thật với nhãn Newcastle.
+  - Mọi cell notebook parse được.
+  - **Chưa chạy trên GPU thật.** Đường `torch._scaled_mm` và torchao chỉ được kiểm tra trên Colab: cell 4 tự kiểm tra trước khi chạy.
+
 ## v8.64 (2026-12-28)
 **Notebook ghép SoccerNarrate + E2E-Spot offline chạy được trận Brazil 1-2 Norway (World Cup 2026).** Code chạy (`yes_spot/fuse.py`, `run_fused.py`, `live_multi.py`, luồng NO Qwen3-4B + Qwen3-TTS Ryan) **không đổi**, vẫn ghi `spot-v8.63` / `local-v8.58`.
 
