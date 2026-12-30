@@ -3,6 +3,24 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.67 (2026-12-30)
+**Phụ đề in thẳng vào hình cho cả trận là kết quả chính. Encode bằng GPU trên Colab.** Lý do: phụ đề dạng track trong `.mkv` (v8.66) không hiện trên trang xem của Google Drive, điện thoại, Windows Media Player, phải mở VLC và bật track. Chữ in vào hình thì trình phát nào cũng thấy.
+- **Không đổi:** code cũ; cách tạo phụ đề của v8.66 (thời gian, màu, tách dòng).
+- **`subtitles/make_subs.py --burn`:**
+  - `--encoder auto` (mặc định): thử encode ngắn bằng `h264_nvenc` (GPU NVIDIA). Chạy được thì dùng GPU (`-preset p4 -rc vbr -cq 23`), không thì dùng `libx264` (CPU). Nếu GPU lỗi giữa chừng thì làm lại bằng CPU.
+  - Có thể ép bằng `--encoder h264_nvenc` / `libx264`.
+  - In tiến độ mỗi 30 giây: % đã làm, giờ video đã encode / tổng, tốc độ, số phút đã chạy.
+  - `-movflags +faststart` để Drive và trình duyệt phát được trước khi tải hết.
+- **Notebook `subtitles/notebooks/colab_subs_v8.67.ipynb`** (thay `colab_subs_v8.66.ipynb`), runtime GPU T4 hoặc L4 (A100 không có NVENC), 4 cell:
+  1. Cấu hình: `START`/`END` bỏ trống = cả trận; `MAKE_MKV = False`.
+  2. Tìm output trên Drive, làm `.srt`/`.ass` và danh sách câu sự kiện, chép vào `video/` trên Drive.
+  3. In chữ vào hình, ra **`video/match_commentary_burned.mp4`** trên Drive (cả trận). Không làm lại nếu đã có, trừ khi `OVERWRITE = True`.
+  4. Bảng câu sự kiện kèm giờ trong video.
+- **Test trên PC:**
+  - `subtitles/tests/test_subs.py` đạt; máy không có GPU nên tự chọn `libx264`.
+  - Notebook chạy với Drive giả (bản ghép 7 phút của v8.63): cell 1–4 chạy hết, `match_commentary_burned.mp4` có chữ trong hình.
+  - Chưa chạy thử phần NVENC vì PC không có GPU NVIDIA. Nếu NVENC không chạy trên Colab thì tự chuyển sang CPU.
+
 ## v8.66 (2026-12-30)
 **Thư mục mới `subtitles/`: phụ đề cho video bình luận. Chữ là câu người xem nghe thấy, hiện đúng lúc nghe thấy. Test trên Newcastle Utd 2-2 Chelsea.**
 - **Không đổi:** code cũ (`voice/`, `pipeline/`, `yes_flow/`, `yes_spot/`, `no_flow_local/`, `quantization/`). Chỉ đọc file đầu ra của bước giọng đọc.

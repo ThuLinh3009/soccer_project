@@ -1,4 +1,4 @@
-"""Subtitles of the AI commentary (v8.66), from what is really heard.
+"""Subtitles of the AI commentary (v8.66, burn on the GPU v8.67), from what is really heard.
 
 Input: video/audio_timeline.json of voice/tts_v2.py (pipeline/test_pipeline_fill.py writes it next to the videos).
 Every clip there has the time it is heard (start / end, seconds of the half, after the moves and the speed-ups of the
@@ -19,7 +19,8 @@ Video (ffmpeg, optional; --ffmpeg or the FFMPEG environment variable, default `f
     --sidecar  match_commentary.srt / .ass next to the video, same name: VLC and most players load them by themselves
     --soft     <video>_sub.mp4: a subtitle track (mov_text, no colours) the viewer turns on and off; no re-encoding
     --mkv      <video>_sub.mkv: the .ass track (colours kept in VLC, mpv); no re-encoding
-    --burn     <video>_burned.mp4: the text drawn on the picture (re-encoded, libx264), seen in every player
+    --burn     <video>_burned.mp4: the text drawn on the picture, seen in every player (Drive, phone ...);
+               re-encoded on the GPU (h264_nvenc) when there is one, else on the CPU (libx264); --encoder
     --start / --end  (match time, MM:SS or H:MM:SS) with --burn / --soft / --mkv: only that part of the match
 
 usage
@@ -34,6 +35,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 from subtitles import VERSION
 
@@ -303,12 +305,73 @@ def soft_mkv(ff, video, ass, out, t0=None, t1=None):
          "-map", "1:0", "-c", "copy", "-metadata:s:s:0", "language=eng", "-disposition:s:0", "default", out])
 
 
-def burn(ff, video, ass, out, t0=None, t1=None, crf=21):
-    """the .ass is given by its name, with its folder as the working folder: no drive letter in the filter"""
+NVENC = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0"]
+
+
+def x264(crf):
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf)]
+
+
+def nvenc_works(ff):
+    """h264_nvenc is in most ffmpeg builds; it works only with an NVIDIA GPU and its driver: try one short encode"""
+    r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=s=320x240:d=0.2:r=25",
+                        *NVENC, "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.returncode == 0
+
+
+def pick_encoder(ff, want="auto", crf=21):
+    """-> (name, ffmpeg args). auto = h264_nvenc (GPU) when it works, else libx264 (CPU)"""
+    if want == "libx264":
+        return "libx264", x264(crf)
+    if nvenc_works(ff):
+        return "h264_nvenc", NVENC
+    if want == "h264_nvenc":
+        raise SystemExit("h264_nvenc does not work here (no NVIDIA GPU / driver): --encoder auto or libx264")
+    return "libx264", x264(crf)
+
+
+def run_progress(cmd, cwd=None, total=None, every=30.0):
+    """ffmpeg with -progress on stdout: prints the part done every `every` seconds"""
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace")
+    other, last, t_start, done, speed = [], 0.0, time.time(), 0.0, ""
+    for line in p.stdout:
+        key, _, val = line.strip().partition("=")
+        if key in ("out_time_us", "out_time_ms") and val.strip().lstrip("-").isdigit():
+            done = max(done, int(val) / 1e6)
+        elif key == "speed":
+            speed = val.strip()
+        elif key == "progress":
+            if time.time() - last >= every or val == "end":
+                last = time.time()
+                pct = f"{100 * done / total:5.1f}% " if total else ""
+                print(f"  {pct}{clock(done)}{' / ' + clock(total) if total else ''} | speed {speed} | "
+                      f"{(time.time() - t_start) / 60:.1f} min", flush=True)
+        elif line.strip():
+            other.append(line.rstrip())
+    if p.wait():
+        raise SystemExit(f"ffmpeg failed ({p.returncode}):\n" + "\n".join(other[-30:]))
+
+
+def burn(ff, video, ass, out, t0=None, t1=None, crf=21, encoder="auto", total=None):
+    """the text drawn on the picture. The .ass is given by its name, with its folder as the working folder (no drive
+    letter in the filter). GPU (h264_nvenc) when it works, else CPU (libx264); a failed GPU run is done again on CPU"""
     folder, name = os.path.split(os.path.abspath(ass))
-    run([ff, "-y", "-loglevel", "error", *seek_args(t0, t1), "-i", os.path.abspath(video), "-vf", f"ass={name}",
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-c:a", "copy", os.path.abspath(out)],
-        cwd=folder)
+    enc, args = pick_encoder(ff, encoder, crf)
+    print(f"  encoder {enc}", flush=True)
+
+    def go(enc_args):
+        run_progress([ff, "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1", *seek_args(t0, t1),
+                      "-i", os.path.abspath(video), "-vf", f"ass={name}", *enc_args, "-c:a", "copy",
+                      "-movflags", "+faststart", os.path.abspath(out)], cwd=folder, total=total)
+    try:
+        go(args)
+    except SystemExit as e:
+        if enc != "h264_nvenc" or encoder != "auto":
+            raise
+        print(f"  h264_nvenc failed, again with libx264 (CPU): {str(e)[-300:]}", flush=True)
+        go(x264(crf))
+    return enc
 
 
 # ------------------------------------------------------------------ main
@@ -382,6 +445,7 @@ def main(a):
         base = os.path.splitext(video)[0]
         t0, t1 = match_time(a.start), match_time(a.end)
         part = t0 is not None or t1 is not None
+        span = (t1 if t1 is not None else sum(lens.values())) - (t0 or 0.0)
         tag = f"_{int((t0 or 0) // 60):02d}m{int((t0 or 0) % 60):02d}" if part else ""
         srt_v, ass_v, plain_v = match_srt, match_ass, plain
         if part:  # the subtitles of that part, moved to start at 0 (the video is cut at the same time)
@@ -404,7 +468,8 @@ def main(a):
         ff = ffmpeg_exe(a.ffmpeg) if (a.soft or a.mkv or a.burn) else None
         jobs = [(a.soft, f"{base}{tag}_sub.mp4", lambda o: soft_mp4(ff, video, plain_v, o, t0, t1)),
                 (a.mkv, f"{base}{tag}_sub.mkv", lambda o: soft_mkv(ff, video, ass_v, o, t0, t1)),
-                (a.burn, f"{base}{tag}_burned.mp4", lambda o: burn(ff, video, ass_v, o, t0, t1, a.crf))]
+                (a.burn, f"{base}{tag}_burned.mp4",
+                 lambda o: burn(ff, video, ass_v, o, t0, t1, a.crf, a.encoder, span))]
         for on, out, fn in jobs:
             if not on:
                 continue
@@ -444,7 +509,9 @@ def parser():
     p.add_argument("--burn", action="store_true", help="<video>_burned.mp4, text drawn on the picture (re-encoded)")
     p.add_argument("--start", default=None, help="only this part of the match video: from (MM:SS or H:MM:SS)")
     p.add_argument("--end", default=None, help="... to")
-    p.add_argument("--crf", type=int, default=21, help="quality of --burn (libx264)")
+    p.add_argument("--crf", type=int, default=21, help="quality of --burn with libx264")
+    p.add_argument("--encoder", default="auto", choices=["auto", "h264_nvenc", "libx264"],
+                   help="--burn: auto = GPU (h264_nvenc) when it works, else CPU (libx264)")
     p.add_argument("--ffmpeg", default=None, help="ffmpeg executable (default: FFMPEG variable, then PATH)")
     p.add_argument("--overwrite", action="store_true", help="replace outputs that are already there")
     return p
