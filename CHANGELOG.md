@@ -3,6 +3,50 @@
 Mỗi lần sửa code thì tăng phiên bản. Notebook Colab được đặt tên theo phiên bản: `colab_run_vX.Y.ipynb`.
 Code nằm trên GitHub: https://github.com/ThuLinh3009/soccer_project. Mỗi phiên bản là một commit.
 
+## v8.66 (2026-12-30)
+**Thư mục mới `subtitles/`: phụ đề cho video bình luận. Chữ là câu người xem nghe thấy, hiện đúng lúc nghe thấy. Test trên Newcastle Utd 2-2 Chelsea.**
+- **Không đổi:** code cũ (`voice/`, `pipeline/`, `yes_flow/`, `yes_spot/`, `no_flow_local/`, `quantization/`). Chỉ đọc file đầu ra của bước giọng đọc.
+- **`subtitles/make_subs.py`:**
+  - Nguồn: `video/audio_timeline.json`, file do `voice/tts_v2.py` ghi. Mỗi clip có giây bắt đầu/kết thúc thật (sau khi dời và tăng tốc) và câu đã nói (câu NO bị cắt chỉ còn phần đã nói).
+  - `timeline/commentary_timeline.json` (tùy chọn) cho biết loại câu và câu nào bị cắt.
+  - Mỗi clip thành một hoặc nhiều dòng phụ đề:
+    - tối đa 2 dòng × 42 ký tự, hai dòng dài gần bằng nhau;
+    - câu dài tách theo dấu chấm câu, rồi theo từ, thời gian chia theo số ký tự;
+    - dòng phụ đề ở lại thêm 0,4 s sau giọng đọc nhưng không đè lên câu sau, không vượt quá độ dài hiệp;
+    - câu bị cắt kết thúc bằng "…".
+  - Màu: vàng = câu sự kiện (YES), xanh lá nhạt = câu nền SoccerNarrate (YES), trắng = câu NO.
+  - Ra `video/subtitles/`:
+    - `1_commentary.srt/.ass`, `2_commentary.srt/.ass` (thời gian trong video từng hiệp);
+    - `match_commentary.srt/.ass` (thời gian trong `match_commentary.mp4`: hiệp 2 cộng độ dài hiệp 1, lấy từ `half_lengths` của timeline hoặc `--half_lengths`);
+    - `match_commentary_plain.srt` (không màu);
+    - `match_commentary_events.csv`: các câu sự kiện (vàng), mỗi câu một dòng, gồm giờ trong `match_commentary.mp4`, hiệp, giờ trong video hiệp, số giây đọc, có bị cắt không, câu. Dùng để dò từng sự kiện;
+    - `subs_report.json`.
+  - Video (ffmpeg, `--ffmpeg` hoặc biến `FFMPEG`):
+    - `--sidecar`: `.srt` và `.ass` cùng tên đặt cạnh video, VLC tự nạp;
+    - `--soft`: `_sub.mp4` có track phụ đề bật/tắt được (mov_text, không màu);
+    - `--mkv`: `_sub.mkv` có track `.ass` (giữ màu);
+    - `--burn`: `_burned.mp4`, chữ in vào hình (encode lại bằng libx264).
+    - `--start/--end` cắt một đoạn trận để xem nhanh.
+    - Không ghi đè file có sẵn nếu không có `--overwrite`.
+- **`subtitles/tests/test_subs.py`:** timeline giả, kiểm tra:
+  - câu bị cắt, câu dài, độ dài dòng;
+  - dòng không đè nhau, không vượt quá hiệp, dời hiệp 2;
+  - màu `.srt` / `.ass`;
+  - nếu có ffmpeg: sidecar, mp4 có track phụ đề, mkv, một đoạn in chữ.
+  - Kết quả: đạt.
+- **Notebook `subtitles/notebooks/colab_subs_v8.66.ipynb`** (runtime CPU, không chạy lại model), làm phụ đề cho một output đã có trên Drive. Mặc định là v8.63 (ghép SoccerNarrate + E2E-Spot, Newcastle), thư mục `video_test/output_fuse_v8.63/fuse_offline/<trận>/`. Đổi `RUN` hoặc `RUN_DIR` để dùng output khác.
+  1. Cấu hình.
+  2. Drive và code. Tìm output, chép video về máy Colab, làm phụ đề, `.mkv` có màu và đoạn in chữ mẫu (`BURN_PARTS`). Chép lại vào `video/` trên Drive, không ghi đè file có sẵn nếu `OVERWRITE = False`. Không có `match_commentary.mp4` thì chỉ làm file phụ đề.
+  3. Bảng câu sự kiện kèm giờ trong video, lọc được theo chữ (`KEY`).
+  4. Tùy chọn: in chữ vào hình cho cả trận.
+  - Test trên PC với Drive giả (bản ghép 7 phút của v8.63, có và không có video): cell 1–3 chạy hết, file ra đúng chỗ.
+- **Kết quả Newcastle (`output_v8.47`):**
+  - 963 câu thành 1365 dòng phụ đề (hiệp 1: 643, hiệp 2: 722);
+  - 199 câu sự kiện, 294 câu nền, 470 câu NO, 108 câu bị cắt;
+  - dòng dài nhất 42 ký tự.
+  - Bàn thắng 41:45: "Goal!" hiện lúc 41:51, "The goal! Papier scores…" lúc 41:54, đúng lúc nghe thấy.
+- **Lệnh:** `python -m subtitles.make_subs --audio_timeline "<out>/video/audio_timeline.json" --video "<out>/video/match_commentary.mp4" --sidecar --mkv`
+
 ## v8.65 (2026-12-29)
 **Thư mục mới `quantization/`: SoccerNarrate-7B FP8, giữ nguyên weight của tác giả, test hiệp 1 Newcastle Utd 2-2 Chelsea trên Colab L4.**
 - **Không đổi:** code cũ (`pipeline/`, `yes_flow/`, `yes_spot/`, `no_flow_local/`) và code SoccerNarrate.
